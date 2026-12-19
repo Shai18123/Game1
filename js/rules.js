@@ -1,5 +1,5 @@
 // Game rules. Runs on the host only; guests just send actions.
-import {NET_VERSION,SUITS,CARDS,DECK_SIZE,QUESTS,ITEM_SUPPLY,LEADERS,CHARS,CL,PATHS,RIVER,RUIN_CLEARINGS,CORNERS,FAC,has,nbrs} from './data.js?v=2';
+import {NET_VERSION,SUITS,CARDS,DECK_SIZE,QUESTS,ITEM_SUPPLY,LEADERS,CHARS,CL,PATHS,RIVER,RUIN_CLEARINGS,CORNERS,FAC,has,nbrs} from './data.js?v=6';
 
 export const DIE_MAX = 3; // shortcut: rules don't say die faces; 0–3 dice assumed, change here if different
 export const fname = f => FAC[f].name;
@@ -125,7 +125,7 @@ export function startGame(s,opts={}){
   log(s,`Game started. Seating: ${s.order.map(f=>FAC[f].short).join(' → ')}`);
   startTurn(s);
 }
-function startTurn(s){ const f=s.order[s.turn]; log(s,`— ${fname(f)} (${s.P[f].name}) begins turn —`); domCheck(s,f); }
+function startTurn(s){ const f=s.order[s.turn]; s.tf={}; /* per-turn flags: wood, recruit, drew */ log(s,`— ${fname(f)} (${s.P[f].name}) begins turn —`); domCheck(s,f); }
 
 export function facOf(s,token){ if(!s.P) return 0; for(const f in s.P) if(s.P[f].token===token) return +f; return 0; }
 
@@ -139,12 +139,17 @@ export function apply(s,token,a){
   const fromHand=id=>{ const i=P.hand.indexOf(id); if(i<0) throw 'Card not in hand'; P.hand.splice(i,1); return CARDS[id]; };
   if(s.battle&&!['ambush','counter'].includes(a.t)) throw 'Resolve the battle first';
   const c=a.c, nm=fname(f);
+  // Ironbark Day: 3 actions (+1 per Moon card). Two moves share one action.
+  const useAct=kind=>{ if(f!=1||s.step!=2) return;
+    if(kind==='move'&&P.freeMove){ P.freeMove=false; return; }
+    if(!(P.acts>0)) throw 'No actions left — press Done to end your Day';
+    P.acts--; if(kind==='move') P.freeMove=true; };
   switch(a.t){
   case 'next': turn();
-    if(s.step<3){ s.step++; log(s,`${nm}: Phase ${s.step}`); break; }
+    if(s.step<3){ s.step++; if(f==1&&s.step==2){ P.acts=3; P.freeMove=false; } log(s,`${nm}: ${['','Dawn','Day','Dusk'][s.step]}`); break; }
     if(P.hand.length>5) throw 'Discard down to 5 cards first';
     P.used={1:0,2:0,3:0}; s.turn=(s.turn+1)%s.order.length; s.step=1; startTurn(s); break;
-  case 'draw': turn(); draw(s,f,1); log(s,`${nm} drew a card`); break;
+  case 'draw': turn(); draw(s,f,1); s.tf.drew=true; log(s,`${nm} drew a card`); break;
   case 'discard': { const cd=fromHand(a.card); discard(s,a.card); log(s,`${nm} discarded ${SUITS[cd.s].n} ${cd.name}`); break; }
   case 'give': { if(!s.P[a.to]) throw 'No such player'; fromHand(a.card); s.P[a.to].hand.push(a.card); log(s,`${nm} gave a card to ${fname(a.to)}`); break; }
   case 'toZone': { if(!(a.zone in P.zones)) throw 'No such zone'; const cd=fromHand(a.card);
@@ -176,7 +181,7 @@ export function apply(s,token,a){
     const pay=CARDS[a.pay], d=CARDS[a.dom]; if(!P.hand.includes(a.pay)) throw 'Card not in hand';
     if(!(pay.s==d.s||(d.s!=4&&pay.s==4&&f!=5))) throw 'Must spend a card of the same suit';
     fromHand(a.pay); discard(s,a.pay); s.domPool.splice(i,1); P.hand.push(a.dom); log(s,`${nm} took ${d.name}`); break; }
-  case 'place': turn(); place(s,f,c,a.ty); log(s,`${nm} placed ${FAC[f].pieces[a.ty][2]} in ${c}`); break;
+  case 'place': turn(); if(f==1&&(FAC[1].pieces[a.ty][0]==='b'||a.ty==='wood')) useAct('build'); place(s,f,c,a.ty); log(s,`${nm} placed ${FAC[f].pieces[a.ty][2]} in ${c}`); break;
   case 'remove': { turn(); const i=s.map[c].findIndex(p=>p.f==a.f&&p.ty===a.ty); if(i<0) throw 'No such piece';
     if(a.ty==='pawn') throw 'The Drifter can never be removed';
     removeAt(s,c,i,f); log(s,`${nm} removed ${fname(a.f)}'s ${FAC[a.f].pieces[a.ty][2]} from ${c}`); break; }
@@ -187,14 +192,16 @@ export function apply(s,token,a){
     if(!(has(PATHS,c,to)||(f==6&&has(RIVER,c,to)))) throw 'Not connected';
     if(ruler(s,c)!=f&&ruler(s,to)!=f) throw 'You must rule where you leave or where you arrive';
     if(homeOf(s)==to&&f!=1) throw `Cannot enter the ${FAC[1].short} keep`;
+    useAct('move');
     for(let k=0;k<n;k++){ const i=s.map[c].findIndex(p=>p.f==f&&p.k==='w'); s.map[to].push(s.map[c].splice(i,1)[0]); }
     log(s,`${nm} moved ${n} ${c} → ${to}`); break; }
-  case 'recruitAll': turn(); { let n=0; for(let k=1;k<=12;k++) for(const p of s.map[k].filter(p=>p.f==1&&p.ty==='post')) { try{place(s,1,k,'warrior');n++}catch(e){} } log(s,`${nm} recruited ${n}`); break; }
-  case 'woodAll': turn(); { let n=0; for(let k=1;k<=12;k++) for(const p of s.map[k].filter(p=>p.f==1&&p.ty==='mill')) { try{place(s,1,k,'wood');n++}catch(e){} } log(s,`${nm} placed ${n} timber`); break; }
+  case 'recruitAll': turn(); if(s.step!=2) throw 'Recruit happens in your Day'; if(s.tf.recruit) throw 'You already recruited this turn'; useAct('recruit'); s.tf.recruit=true; { let n=0; for(let k=1;k<=12;k++) for(const p of s.map[k].filter(p=>p.f==1&&p.ty==='post')) { try{place(s,1,k,'warrior');n++}catch(e){} } log(s,`${nm} recruited ${n}`); break; }
+  case 'woodAll': turn(); if(s.step!=1) throw 'Timber is placed at Dawn'; if(s.tf.wood) throw 'Timber already placed this turn'; s.tf.wood=true; { let n=0; for(let k=1;k<=12;k++) for(const p of s.map[k].filter(p=>p.f==1&&p.ty==='mill')) { try{place(s,1,k,'wood');n++}catch(e){} } log(s,`${nm} placed ${n} timber`); break; }
   case 'battle': { turn(); const d=a.def; if(d==f) throw 'Pick an enemy';
     if(f==4){ if(count(s,c,4)<1) throw 'The Drifter is not there'; flipItem(P,'sword'); }
     else if(count(s,c,f,p=>p.k==='w')<1) throw 'You need warriors there';
     if(count(s,c,d)<1) throw 'Defender has no pieces there';
+    useAct('battle');
     s.battle={c,att:f,def:d,stage:'ambush'}; log(s,`${nm} attacks ${fname(d)} in ${c}`); break; }
   case 'ambush': case 'counter': { const b=s.battle; if(!b) throw 'No battle';
     const who=a.t==='ambush'?b.def:b.att, stage=a.t;
@@ -204,6 +211,7 @@ export function apply(s,token,a){
     if(stage==='ambush'&&a.card!=null){ b.stage='counter'; break; }
     if(stage==='counter'&&a.card==null){ hit(s,b.c,b.att,2,b.def,false); log(s,`${fname(b.att)} takes 2 ambush hits`); }
     resolveBattle(s); break; }
+  case 'extraAct': { turn(); if(f!=1||s.step!=2) throw 'Only the Ironbark, in their Day'; const cd=fromHand(a.card); if(cd.s!=4){ P.hand.push(a.card); throw 'Needs a Moon card'; } discard(s,a.card); P.acts++; log(s,`${nm} spent a Moon card for +1 action`); break; }
   case 'score': turn(); addScore(s,f,a.n|0); log(s,`${nm} score ${a.n>0?'+':''}${a.n}`); break;
   case 'ctr': { if(!(a.k in P.counters)) throw 'No counter'; P.counters[a.k]=Math.max(0,P.counters[a.k]+(a.d|0)); break; }
   case 'collapse': { turn(); if(f!=2) throw `${FAC[2].name} only`;
@@ -259,7 +267,7 @@ function cheat(s,a){
   case 'piece': { const def=FAC[a.f].pieces[a.ty]; P.supply[a.ty]=Math.max(P.supply[a.ty],1); P.supply[a.ty]--; s.map[a.c].push({f:a.f,ty:a.ty,k:def[0]}); break; }
   case 'item': P.items.push({k:a.item,s:'up'}); break;
   case 'refresh': P.items.forEach(x=>x.s='up'); P.used={1:0,2:0,3:0}; break;
-  case 'turn': s.turn=s.order.indexOf(a.f); s.step=1; s.battle=null; break;
+  case 'turn': s.turn=s.order.indexOf(a.f); s.step=1; s.battle=null; s.tf={}; P.acts=0; P.freeMove=false; break;
   case 'ruins': { const ri=['bag','boots','hammer','sword']; RUIN_CLEARINGS.forEach((c,i)=>s.ruins[c]=ri[i]); break; }
   default: throw 'Unknown cheat';
   }

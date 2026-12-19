@@ -1,6 +1,6 @@
 // All names, cards, map and faction data. Rules use numeric ids; names are display only.
-export const NET_VERSION = 2;
-export const V = 2; // cache-bust: bump with every release (also in index.html and imports)
+export const NET_VERSION = 6;
+export const V = 6; // cache-bust: bump with every release (also in index.html and imports)
 
 export const SUITS = {
   1:{n:'Sun',   c:'#e9b949', i:'☀'},
@@ -110,3 +110,47 @@ export const HINTS = {
  5:['Favored suit from the offering pile, then spend devotees in favored-suit clearings.','Reveal cards: shrine / glowcap / score / Moon → +1 devotee.','Take revealed cards back, craft with shrines, draw + bonuses, discard to 5.'],
  6:['Till empty → add 2. Score 1 per 2 pearls if you have a dock. Till → pearls.','1 pearl each: move / battle / draw. Craft, recruit on rivers, build docks.','Discard to 5, adjust service prices.'],
 };
+
+// ---- plain-language help ----
+export const PHASES = [{n:'Dawn',i:'🌅',t:'Start of turn'},{n:'Day',i:'☀️',t:'Main actions'},{n:'Dusk',i:'🌙',t:'End of turn'}];
+// What to do in each phase. {t, chk}: chk ticks the step automatically (wood | drew | hand5).
+const DRAW={t:'Press “Draw card” to take 1 card.',chk:'drew'}, HAND5={t:'More than 5 cards? Drag the extra ones onto 🗑 Discard.',chk:'hand5'};
+export const GUIDE = {
+ 1:[[{t:'Press 🪵 “Timber at every sawmill”. Each sawmill gets 1 timber.',chk:'wood'},'Press “Done” to start your Day.'],
+    ['Craft: drag a card onto ⚒ Craft. You need forges in clearings with the card’s colors.','You have 3 actions. Each one costs 1: 👣 two moves · ⚔ one battle · 🏠 build · 🛡 recruit at every barracks · 🪵 add 1 timber.','Drag a ☾ Moon card onto “+1 action” to get one more.','Press “Done” when you are finished.'],
+    [DRAW,HAND5,'Press “End turn”.']],
+ 2:[['Hand empty? Draw 1 card.','Drag 1 or 2 cards onto your edict columns: Rally, March, Strike, Raise (only 1 Moon card).','No roosts on the board? Place a roost and 3 moths in the emptiest clearing.','Press “Done”.'],
+    ['Craft: drag a card onto ⚒ Craft (uses roosts).','Do every edict, left to right, in a clearing of that card’s color. Rally = add 1 moth at a roost · March = move from there · Strike = battle there · Raise = build a roost.','Can’t do one? Press “The court collapses”.','Press “Done”.'],
+    ['Score your roost points with the + button.',DRAW,HAND5,'Press “End turn”.']],
+ 3:[['Revolt: in a banner clearing, spend 2 matching backers to clear out enemies and build a hideout.','Raise banners: pay backers to place a banner next to one of yours.','Press “Done”.'],
+    ['Craft: drag a card onto ⚒ Craft (uses banners).','Drag a card onto “Backers” to win a supporter.','Spend a card matching a hideout for +1 captain.','Press “Done”.'],
+    ['You get one action per captain: move · battle · recruit at a hideout · swap a sprite for a banner.',DRAW,HAND5,'Press “End turn”.']],
+ 4:[['Flip up 3 items (+2 per tea): click items in your panel.','Take 1 free move: click the clearing you want to go to.','Press “Done”.'],
+    ['Every action flips an item face down: 👢 move · 🔨 repair · ⚒ craft · ⚔ battle · 🏹 shoot · 🔦 search ruins · 🧺 help · 📜 errand.','Click a clearing next to you to move, or your own clearing to search ruins. Complete errands in your panel.','Press “Done”.'],
+    ['In a forest? Repair all items.','Draw 1 card + 1 per coins.',HAND5,'Press “End turn”.']],
+ 5:[['Your favored suit is the most common color in the offering pile. Set it in your panel.','Spend devotees in favored-suit clearings: 2 = battle · 2 = turn an enemy warrior into yours · 3 = swap an enemy building for a shrine.','Press “Done”.'],
+    ['Drag cards onto “Revealed”. Each one does one thing: place a shrine · place a glowcap · score · a Moon card = +1 devotee.','Press “Done”.'],
+    ['Take your revealed cards back (click them → Hand).','Craft with shrines.',DRAW,HAND5,'Press “End turn”.']],
+ 6:[['Till empty? Add 2 to it.','Have a dock? Score 1 point for every 2 pearls.','Move everything in the till to pearls.','Press “Done”.'],
+    ['Spend 1 pearl to move, battle or draw.','Spend 1 to recruit in a river clearing, 2 to build a dock.','Craft with docks.','Press “Done”.'],
+    [HAND5,'Change your service prices if you want.','Press “End turn”.']],
+};
+export const POWERS = {
+ 1:['Only you may put pieces in your Keep clearing.','When golems are removed, you may spend a card to bring them back to the Keep.','Your Day gives you 3 actions (+1 for each Moon card you spend).'],
+ 2:['You rule clearings where you are tied (but not empty ones).','Crafted items give you only 1 point (except under The Patron).','You must do every edict each turn. If one fails, the court collapses: lose 1 point per Moon card in the edicts, discard them, and pick a new ruler.'],
+ 3:['When defending you use the higher die.','Anger rule: anyone who removes your banner or walks into a banner clearing must give you a matching card as a backer.','Backers are a separate pile, not your hand, and are only spent for their own color.','Losing a hideout throws away backers of its color and halves your captains.'],
+ 4:['Just one Drifter. It can never be removed and moves no matter who rules.','Items: face up = ready, face down = used, damaged = broken.','Battle hits damage your items. With no good sword you take +1 hit.','Helping a faction makes friends. Hurting them makes them hostile.'],
+ 5:['Moon cards are NOT wild for you.','You rule every clearing with one of your shrines.','Glowcaps removed while defending become devotees.','Losing a shrine throws away a random card from your hand.'],
+ 6:['Rivers count as paths for you.','Everyone can see your hand.','Other players pay you pearls for services: take a card, use rivers, or hire your frogs.','Losing a dock halves your pearls.'],
+};
+export const HELP = [
+ ['🏆 Goal','Be the first to reach 30 points. Or play a Claim card (needs 10+ points) and complete it.'],
+ ['🌲 The board','12 round clearings joined by dirt paths. The blue river is a fast road only the Reedwater Guild can use for free.'],
+ ['🎨 Colors','Every clearing has a color: ☀ Sun (yellow), ▲ Ember (red), ≈ Brook (blue). Cards have the same colors. ☾ Moon cards are wild and count as any color.'],
+ ['👑 Who rules','Whoever has the most warriors + buildings in a clearing rules it. A colored ring on the ground shows who.'],
+ ['🔄 Your turn','Three phases: 🌅 Dawn → ☀️ Day → 🌙 Dusk. The box on the left of the board tells you exactly what to do. Press “Done” to go on.'],
+ ['👣 Moving','Click a clearing with your warriors, then click a glowing clearing next to it (or drag from one to the other). Pick how many. You must rule where you leave or where you arrive.'],
+ ['🃏 Cards','Drag a card from your hand onto a target: ⚒ Craft, 🗑 Discard, a player to give it, and more. The small colored squares at the bottom of a card are its craft cost: you need that many crafting buildings in clearings of those colors.'],
+ ['⚔ Battles','Select a clearing and press Attack. The defender may play an ambush card. Then two dice roll: the attacker deals the higher number, the defender the lower.'],
+ ['🔢 Numbers','Left column = score track (0–30). “🂠 3” next to a player = how many cards they hold. White bubbles on the board = how many warriors stand there.'],
+];
