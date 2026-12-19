@@ -1,6 +1,6 @@
 // All names, cards, map and faction data. Rules use numeric ids; names are display only.
-export const NET_VERSION = 8;
-export const V = 8; // cache-bust: bump with every release (also in index.html and imports)
+export const NET_VERSION = 9;
+export const V = 9; // cache-bust: bump with every release (also in index.html and imports)
 
 export const SUITS = {
   1:{n:'Sun',   c:'#e9b949', i:'☀'},
@@ -75,6 +75,25 @@ export const PATHS = [[1,2],[1,4],[1,5],[2,3],[3,4],[3,8],[4,6],[5,6],[5,10],[6,
 export const RIVER = [[2,4],[4,7],[7,9],[9,10]];
 export const RUIN_CLEARINGS = [4,5,6,8];
 export const CORNERS = [[1,12],[3,10]];
+// Forests (only the Drifter may stand in one): clearings on its edge and forests next to it
+export const FORESTS = {
+  A:{cl:[1,2,3,4],adj:['B','C']}, B:{cl:[1,4,5,6],adj:['A','C','D']}, C:{cl:[3,4,6,7,8],adj:['A','B','F','G']},
+  D:{cl:[5,6,10],adj:['B','E']}, E:{cl:[6,9,10,11],adj:['D','F']}, F:{cl:[6,7,9,12],adj:['C','E','G']}, G:{cl:[7,8,12],adj:['C','F']}};
+export const RIVER_CLEARINGS = [2,4,7,9,10];
+
+// ---- every number printed on the faction boards (rules section 10). Change them here. ----
+export const TRACKS = {
+  ironbark:{ cost:[0,1,2,3,3,4],                       // cube cost of the 1st..6th building of a type
+    pts:{mill:[0,1,2,3,4,5], shop:[0,2,2,3,4,5], post:[0,1,2,3,3,4]},
+    drawAt:{post:[3,5]} },                             // draw bonus once this many barracks are on the map
+  moths:{ pts:[0,0,1,2,3,4,4,5], drawAt:[3,6] },        // points by roosts on the map (index = count)
+  thorns:{ cost:[1,1,1,2,2,2,3,3,3,3], pts:[1,1,2,2,2,2,4,4,5,6] }, // by banner # placed
+  drifter:{ need:[1,2,3], pts:[1,2,2], allyHelp:2 },     // helps needed / points for Neutral→1→2→Allied
+  glowcaps:{ pts:[0,0,2,2,3,4], drawAt:{1:2,2:3,3:4} },  // points by shrines of that suit on the map
+  guild:{ pts:[1,2,3], prices:[1,2,3,4] },               // 1st/2nd/3rd dock of a suit
+};
+export const SERVICES = {A:'Take a card from the Guild',B:'River pass (rivers are paths this turn)',C:'Hire the Guild (their pieces fight for you)'};
+
 export const has=(list,a,b)=>list.some(([x,y])=>(x==a&&y==b)||(x==b&&y==a));
 export const nbrs=(c,river)=>[...PATHS,...(river?RIVER:[])].filter(p=>p.includes(c)).map(p=>p[0]==c?p[1]:p[0]);
 
@@ -88,28 +107,18 @@ export const FAC = {
     craft:['nest'],zones:{recruit:'Edict: Rally',move:'Edict: March',battle:'Edict: Strike',build:'Edict: Raise',perm:'Lasting cards'},counters:{}},
  3:{name:'Thorn Uprising',short:'Thorns',color:'#3fb27a',model:'warrior_3',look:'Small bramble sprites with leaf hoods and thorn spears',desc:'Raise banners, then rise up in revolt',
     pieces:{warrior:['w',10,'Sprite'],base1:['b',1,`Hideout (${SN(1)})`,'H'],base2:['b',1,`Hideout (${SN(2)})`,'H'],base3:['b',1,`Hideout (${SN(3)})`,'H'],support:['t',10,'Banner','✦']},
-    craft:['support'],zones:{sup:'Backers',perm:'Lasting cards'},counters:{officers:0}},
+    craft:['support'],zones:{sup:'Backers',perm:'Lasting cards'},counters:{}},
  4:{name:'The Drifter',short:'Drifter',color:'#c9b27f',model:'pawn_4',look:'A hooded wanderer carrying a lantern',desc:'One lone traveller with items and errands',
     pieces:{pawn:['p',1,'Drifter','★']},craft:[],zones:{perm:'Lasting cards'},counters:{}},
  5:{name:'Glowcap Cult',short:'Glowcaps',color:'#c062b8',model:'warrior_5',look:'Mushroom folk with glowing violet caps',desc:'Reveals cards instead of spending them (expansion)',
     pieces:{warrior:['w',25,'Glowcap'],garden1:['b',5,`Shrine (${SN(1)})`,'S'],garden2:['b',5,`Shrine (${SN(2)})`,'S'],garden3:['b',5,`Shrine (${SN(3)})`,'S']},
-    craft:['garden1','garden2','garden3'],zones:{rev:'Revealed',perm:'Lasting cards'},counters:{zealots:0,target:1}},
+    craft:['garden1','garden2','garden3'],zones:{rev:'Revealed',perm:'Lasting cards'},counters:{}},
  6:{name:'Reedwater Guild',short:'Guild',color:'#2fb3b8',model:'warrior_6',look:'Frog merchants in teal vests and reed hats',desc:'Sells services and rides the river (expansion)',
-    pieces:{warrior:['w',15,'Frog'],tpost:['b',9,'Dock','D']},craft:['tpost'],zones:{perm:'Lasting cards'},counters:{money:0,payment:3}},
+    pieces:{warrior:['w',15,'Frog'],tpost1:['t',3,`Dock (${SN(1)})`,'D'],tpost2:['t',3,`Dock (${SN(2)})`,'D'],tpost3:['t',3,`Dock (${SN(3)})`,'D']},craft:[],zones:{perm:'Lasting cards'},counters:{}},
 };
-export const COUNTER_NAMES = {officers:'Captains',zealots:'Devotees',target:'Favored suit',money:'Pearls',payment:'Till'};
 // 3D model for each building/token type
 export const PIECE_MODEL = {mill:'b_mill',shop:'b_forge',post:'b_barracks',nest:'b_roost',base1:'b_hideout',base2:'b_hideout',base3:'b_hideout',
-  garden1:'b_shrine',garden2:'b_shrine',garden3:'b_shrine',tpost:'b_dock',wood:'t_timber',home:'t_keep',support:'t_banner'};
-
-export const HINTS = {
- 1:['Place 1 timber at each sawmill.','Craft with forges, then 3 actions (+1 per Moon card spent): 2 moves / battle / build / recruit / add timber.','Draw 1 + uncovered draw bonuses. Discard to 5.'],
- 2:['If hand empty draw 1. Add 1–2 cards to edict columns (max 1 Moon). No roosts? Place roost + 3 moths.','Craft with roosts, then carry out every edict left→right. If one fails: the court collapses.','Score the rightmost empty roost space. Draw 1 + bonuses, discard to 5.'],
- 3:['Revolt (2 matching backers) and raise banners.','Craft (banners), add a card to backers, or spend a card matching a hideout for +1 captain.','Actions up to captains: move / battle / recruit at a hideout / swap sprite→banner. Draw + bonuses, discard to 5.'],
- 4:['Flip up 3 items + 2 per tea, then 1 free move.','Use items: move (boots), repair, craft, battle, shoot, search ruins, special, help, errand.','In a forest: repair all. Draw 1 + 1 per coins, discard to 5.'],
- 5:['Favored suit from the offering pile, then spend devotees in favored-suit clearings.','Reveal cards: shrine / glowcap / score / Moon → +1 devotee.','Take revealed cards back, craft with shrines, draw + bonuses, discard to 5.'],
- 6:['Till empty → add 2. Score 1 per 2 pearls if you have a dock. Till → pearls.','1 pearl each: move / battle / draw. Craft, recruit on rivers, build docks.','Discard to 5, adjust service prices.'],
-};
+  garden1:'b_shrine',garden2:'b_shrine',garden3:'b_shrine',tpost1:'b_dock',tpost2:'b_dock',tpost3:'b_dock',wood:'t_timber',home:'t_keep',support:'t_banner'};
 
 // ---- plain-language help ----
 export const PHASES = [{n:'Dawn',i:'🌅',t:'Start of turn'},{n:'Day',i:'☀️',t:'Main actions'},{n:'Dusk',i:'🌙',t:'End of turn'}];

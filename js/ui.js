@@ -1,8 +1,8 @@
 // HTML screens and HUD around the 3D board.
-import {SUITS,CARDS,DECK_SIZE,QUESTS,LEADERS,CHARS,CL,CORNERS,FAC,COUNTER_NAMES,PATHS,RIVER,PHASES,GUIDE,POWERS,HELP,has,nbrs} from './data.js?v=8';
-import {ruler,freeSlots,homeOf,count,facOf,fname} from './rules.js?v=8';
-import {G,act,seated,relaysUp,createRoom,joinRoom,startTest,testAs} from './net.js?v=8';
-import {updateBoard,setInsets} from './board3d.js?v=8';
+import {SUITS,CARDS,DECK_SIZE,QUESTS,LEADERS,CHARS,CL,CORNERS,FAC,COUNTER_NAMES,PATHS,RIVER,PHASES,GUIDE,POWERS,HELP,has,nbrs} from './data.js?v=9';
+import {ruler,freeSlots,homeOf,count,facOf,fname} from './rules.js?v=9';
+import {G,act,seated,relaysUp,createRoom,joinRoom,startTest,testAs} from './net.js?v=9';
+import {updateBoard,setInsets} from './board3d.js?v=9';
 
 const $=q=>document.querySelector(q);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {CSS2DRenderer, CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
-import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,V} from './data.js?v=8';
-import {ruler} from './rules.js?v=8';
+import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,V} from './data.js?v=9';
+import {ruler} from './rules.js?v=9';
 
 const W = c => new THREE.Vector3((CL[c].x-500)/50, 0, (CL[c].y-370)/50);
 const P2 = (x,y) => new THREE.Vector3((x-500)/50, 0, (y-370)/50);
