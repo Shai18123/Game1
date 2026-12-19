@@ -115,10 +115,10 @@ T('Guild',()=>{ const s=game([1,6]); giveTurn(s,6);
 
 // ---------- battle details ----------
 T('battle',()=>{ const s=game([1,2]); giveTurn(s,1); A(s,1,{t:'next'});
-  A(s,1,{t:'cheat',f:1,k:'piece',c:12,ty:'warrior'}); const amb=cardOf(c=>c.type==='ambush'&&c.s==2); s.P[2].hand.push(amb);
+  A(s,1,{t:'cheat',f:1,k:'piece',c:12,ty:'warrior'}); const amb=cardOf(c=>c.type==='ambush'&&c.s==2); s.P[2].hand=s.P[2].hand.filter(x=>x!=amb); s.P[2].hand.push(amb);
   A(s,1,{t:'battle',c:12,def:2});
   ok(s.prompt?.who==2&&s.prompt.kind==='amb','defender is asked about the ambush');
-  const iAmb=s.prompt.opts.findIndex(o=>o[1].amb!=null); const w12=warriors(s,12,1);
+  const iAmb=s.prompt.opts.findIndex(o=>o[1].amb===amb&&o[1].guard==null); const w12=warriors(s,12,1);
   apply(s,'t2',{t:'answer',i:iAmb});
   ok(!s.P[2].hand.includes(amb),'ambush card spent');
   while(s.prompt) apply(s,'t'+s.prompt.who,{t:'answer',i:s.prompt.opts.length-1});
