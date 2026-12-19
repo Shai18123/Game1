@@ -1,5 +1,5 @@
 // Game rules. Runs on the host only; guests just send actions.
-import {NET_VERSION,SUITS,CARDS,DECK_SIZE,QUESTS,ITEM_SUPPLY,LEADERS,CHARS,CL,PATHS,RIVER,RUIN_CLEARINGS,CORNERS,FAC,has,nbrs} from './data.js?v=6';
+import {NET_VERSION,SUITS,CARDS,DECK_SIZE,QUESTS,ITEM_SUPPLY,LEADERS,CHARS,CL,PATHS,RIVER,RUIN_CLEARINGS,CORNERS,FAC,has,nbrs} from './data.js?v=8';
 
 export const DIE_MAX = 3; // shortcut: rules don't say die faces; 0–3 dice assumed, change here if different
 export const fname = f => FAC[f].name;

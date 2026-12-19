@@ -1,6 +1,6 @@
 // Room networking over public MQTT relays. Host-authoritative: host applies actions and broadcasts state.
-import {NET_VERSION,FAC} from './data.js?v=6';
-import {apply,newState,startGame} from './rules.js?v=6';
+import {NET_VERSION,FAC} from './data.js?v=8';
+import {apply,newState,startGame} from './rules.js?v=8';
 
 const APP = 'clr-7f3a9c2e5b1d4a8e9f60/v1';
 const RELAYS = [

@@ -1,7 +1,7 @@
-import {selfTest} from './rules.js?v=6';
-import {G,act,boot} from './net.js?v=6';
-import {initBoard,boardDebug} from './board3d.js?v=6';
-import {render,boardCallbacks} from './ui.js?v=6';
+import {selfTest} from './rules.js?v=8';
+import {G,act,boot} from './net.js?v=8';
+import {initBoard,boardDebug} from './board3d.js?v=8';
+import {render,boardCallbacks} from './ui.js?v=8';
 
 selfTest();
 initBoard(document.getElementById('stage'), boardCallbacks);

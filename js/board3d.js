@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {CSS2DRenderer, CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
-import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,V} from './data.js?v=6';
-import {ruler} from './rules.js?v=6';
+import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,V} from './data.js?v=8';
+import {ruler} from './rules.js?v=8';
 
 const W = c => new THREE.Vector3((CL[c].x-500)/50, 0, (CL[c].y-370)/50);
 const P2 = (x,y) => new THREE.Vector3((x-500)/50, 0, (y-370)/50);
@@ -158,8 +158,15 @@ function buildRiver(curve){
   for(const L of [LAKE,POND]){ const m=new THREE.Mesh(new THREE.CircleGeometry(L.r,40),water); m.rotation.x=-Math.PI/2; m.position.set(L.p.x,-.06,L.p.z); scene.add(m); }
 }
 function buildPaths(){
-  const dirt=new THREE.MeshStandardMaterial({color:'#b48b58',roughness:1,polygonOffset:true,polygonOffsetFactor:-2});
-  for(const [a,b] of PATHS){ const A=W(a),B=W(b); ribbon([A,A.clone().lerp(B,.5),B],.5,.035,dirt); }
+  const edge=new THREE.MeshStandardMaterial({color:'#7a5a36',roughness:1,polygonOffset:true,polygonOffsetFactor:-2});
+  const dirt=new THREE.MeshStandardMaterial({color:'#d2ad74',roughness:1,polygonOffset:true,polygonOffsetFactor:-4});
+  const dots=[];
+  for(const [a,b] of PATHS){ const A=W(a),B=W(b), L=A.distanceTo(B);
+    ribbon([A,A.clone().lerp(B,.5),B],.9,.07,edge); ribbon([A,A.clone().lerp(B,.5),B],.62,.08,dirt);
+    const n=Math.max(1,Math.round((L-3.1)/.75)); // stepping stones between the two clearing rims
+    for(let i=0;i<=n;i++) dots.push(A.clone().lerp(B,(1.55+i*(L-3.1)/n)/L)); }
+  const st=new THREE.InstancedMesh(new THREE.CylinderGeometry(.16,.18,.06,10),new THREE.MeshStandardMaterial({color:'#f4ecd8',roughness:.8}),dots.length);
+  const m=new THREE.Matrix4(); dots.forEach((v,i)=>{ m.makeTranslation(v.x,.11,v.z); st.setMatrixAt(i,m); }); st.receiveShadow=true; scene.add(st);
 }
 function buildClearings(){
   const side=new THREE.MeshStandardMaterial({color:'#8a6a45',roughness:1}), top=new THREE.MeshStandardMaterial({color:'#98cb69',roughness:1});
@@ -179,7 +186,7 @@ function scatterNature(){
   const r=rng(1234), spots={tree_pine:[],tree_round:[],bush:[],rock:[]};
   const clear=v=>{
     for(let c=1;c<=12;c++) if(v.distanceTo(W(c))<2.0) return false;
-    for(const [a,b] of PATHS) if(segDist(v,W(a),W(b))<.6) return false;
+    for(const [a,b] of PATHS) if(segDist(v,W(a),W(b))<.85) return false;
     for(const p of riverSamples) if(Math.hypot(v.x-p.x,v.z-p.z)<.95) return false;
     return v.distanceTo(LAKE.p)>LAKE.r+.6&&v.distanceTo(POND.p)>POND.r+.5;
   };

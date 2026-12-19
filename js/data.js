@@ -1,6 +1,6 @@
 // All names, cards, map and faction data. Rules use numeric ids; names are display only.
-export const NET_VERSION = 6;
-export const V = 6; // cache-bust: bump with every release (also in index.html and imports)
+export const NET_VERSION = 8;
+export const V = 8; // cache-bust: bump with every release (also in index.html and imports)
 
 export const SUITS = {
   1:{n:'Sun',   c:'#e9b949', i:'☀'},
