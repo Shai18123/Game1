@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clearings</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css?v=2">
+<script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js?v=2"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="top" class="glass"><span class="brand">CLEARINGS</span><span id="roominfo" class="mute"></span><span class="sp"></span><span id="err"></span><span id="net">relays 0/3</span></div>
+<div id="app"></div>
+<div id="toast"></div>
+<script type="module" src="js/main.js?v=2"></script>
+</body>
+</html>
