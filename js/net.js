@@ -90,8 +90,8 @@ export function testAs(f){ G.token='test-'+f; G.onChange(); }
 
 export function boot(){
   if(!G.room){ G.onChange(); return; }
-  if(G.room==='TEST'){ const t=localStorage.getItem('clr-test'); if(t){ G.local=G.isHost=true; G.S=JSON.parse(t); G.token='test-'+G.S.order[G.S.turn]; } else { G.room=''; location.hash=''; } G.onChange(); return; }
+  if(G.room==='TEST'){ const t=localStorage.getItem('clr-test'); if(t&&JSON.parse(t).ver===NET_VERSION){ G.local=G.isHost=true; G.S=JSON.parse(t); G.token='test-'+G.S.order[G.S.turn]; } else { G.room=''; location.hash=''; } G.onChange(); return; }
   const saved=localStorage.getItem('clr-host-'+G.room);
-  if(saved&&JSON.parse(saved).host===G.token){ G.isHost=true; G.S=JSON.parse(saved); }
+  if(saved&&JSON.parse(saved).host===G.token&&JSON.parse(saved).ver===NET_VERSION){ G.isHost=true; G.S=JSON.parse(saved); }
   connect(); G.onChange();
 }

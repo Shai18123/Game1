@@ -1,6 +1,6 @@
 // HTML screens and HUD around the 3D board.
-import {SUITS,CARDS,DECK_SIZE,QUESTS,LEADERS,CHARS,CL,CORNERS,FAC,COUNTER_NAMES,PATHS,RIVER,PHASES,GUIDE,POWERS,HELP,has,nbrs} from './data.js?v=9';
-import {ruler,freeSlots,homeOf,count,facOf,fname} from './rules.js?v=9';
+import {SUITS,CARDS,DECK_SIZE,QUESTS,LEADERS,CHARS,CL,CORNERS,FAC,FORESTS,SERVICES,PHASES,GUIDE,POWERS,HELP} from './data.js?v=9';
+import {apply,ruler,freeSlots,homeOf,count,warriors,facOf,fname,pawnAt,perms,faceUp,drawCount,carryLimit,carried,pendingCol,canBuy,colOf,COLS} from './rules.js?v=9';
 import {G,act,seated,relaysUp,createRoom,joinRoom,startTest,testAs} from './net.js?v=9';
 import {updateBoard,setInsets} from './board3d.js?v=9';
 
@@ -8,35 +8,55 @@ const $=q=>document.querySelector(q);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const J=o=>esc(JSON.stringify(o));
 const fdot=f=>`<span class="dot" style="background:${FAC[f].color}"></span>`;
-const ui={guideMin:false,sel:null,card:null,ask:null,follow:true,testFacs:[1,2,3,4],rules:null,help:false,lastKey:''};
+const SN=k=>SUITS[k].n, SI=k=>SUITS[k].i;
+const ui={guideMin:false,sel:null,card:null,ask:null,follow:true,testFacs:[1,2,3,4],rules:null,help:false,lastKey:'',helpItem:null};
 
 G.setNet=()=>{ $('#net').textContent=G.local?'local test table':G.room?`relays ${relaysUp()}/3`:''; };
 G.setErr=(code,msg)=>{ $('#err').textContent=code?`${code} · ${msg}`:''; };
 let toastT; G.toast=m=>{ const t=$('#toast'); t.textContent=m; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3200); };
 G.onChange=()=>{
-  const S=G.S; if(G.local&&ui.follow&&S?.phase==='play'){ const b=S.battle; G.token='test-'+(b?(b.stage==='ambush'?b.def:b.att):S.order[S.turn]); }
+  const S=G.S; if(G.local&&ui.follow&&S?.phase==='play') G.token='test-'+(S.prompt?S.prompt.who:S.order[S.turn]);
   render();
 };
 
+// Ask the engine: would this action be allowed right now? '' = yes, otherwise the reason.
+function chk(a){ try{ apply(structuredClone(G.S),G.token,a); return ''; }catch(e){ return typeof e==='string'?e:'Not allowed'; } }
+
 // ---------- moving on the board ----------
 const meNow=()=>G.S?.P?facOf(G.S,G.token):0;
-const myTurn=()=>G.S?.phase==='play'&&!G.S.battle&&meNow()==G.S.order[G.S.turn];
-const movable=c=>{ const me=meNow(); return myTurn()&&(me==4?count(G.S,c,4)>0:count(G.S,c,me,p=>p.k==='w')>0); };
-function canMove(a,b){ const S=G.S, me=meNow(); if(!movable(a)||a==b) return false;
-  if(me==4) return has(PATHS,a,b);
-  if(!(has(PATHS,a,b)||(me==6&&has(RIVER,a,b)))) return false;
-  if(homeOf(S)==b&&me!=1) return false;
-  return ruler(S,a)==me||ruler(S,b)==me; }
+const myTurn=()=>G.S?.phase==='play'&&!G.S.prompt&&meNow()==G.S.order[G.S.turn];
+const SPOTS=[1,2,3,4,5,6,7,8,9,10,11,12,...Object.keys(FORESTS)];
+// every way my faction could move from a to b (n pieces); the first one the engine accepts is used
+function moveActs(a,b,n=1){
+  const S=G.S, me=meNow(), P=S.P[me];
+  if(me==4) return [{t:'move',to:b}];
+  if(typeof a==='string'||typeof b==='string') return [];
+  const o=[];
+  if(me==2) for(const id of P.zones.move) if(!S.tf.od.includes(id)) o.push({t:'order',card:id,c:a,to:b,n});
+  if(me==5) o.push({t:'zA',c:a,mode:'move',to:b,n});
+  o.push({t:'move',c:a,to:b,n});
+  for(const id of perms(S,me,'March')) o.push({t:'move',c:a,to:b,n,via:'march',card:id});
+  return o;
+}
+const moveAct=(a,b,n=1)=>moveActs(a,b,n).find(x=>!chk(x));
+const hasMine=c=>{ const S=G.S, me=meNow(); if(me==4) return typeof c==='string'?S.pawnF===c:pawnAt(S)==c; return typeof c!=='string'&&count(S,c,me,p=>p.k==='w')>0; };
+const movable=c=>myTurn()&&hasMine(c)&&SPOTS.some(b=>b!==c&&moveAct(c,b));
+const canMove=(a,b)=>myTurn()&&a!==b&&hasMine(a)&&!!moveAct(a,b);
 function startMove(from,to,x,y){
-  if(!canMove(from,to)) return G.toast(meNow()!=4&&ruler(G.S,from)!=meNow()&&ruler(G.S,to)!=meNow()?'You must rule the clearing you leave or the one you go to':'You can’t move there');
-  const max=meNow()==4?1:count(G.S,from,meNow(),p=>p.k==='w');
-  if(max==1){ act({t:'move',c:from,to,n:1}); ui.sel=to; render(); return; }
+  const me=meNow();
+  if(!canMove(from,to)){ const r=moveActs(from,to).map(chk).find(Boolean); return G.toast(r||'You can’t move there'); }
+  if(me==4){ const S=G.S, al=Object.keys(S.P[4].rel).filter(g=>S.P[4].rel[g]===3&&typeof from!=='string'&&warriors(S,from,g)>0);
+    if(S.step==2&&al.length&&typeof to!=='string'){ ui.ask={from,to,max:warriors(S,from,al[0]),ally:+al[0],x,y}; render(); return; }
+    act(moveAct(from,to)); ui.sel=to; render(); return; }
+  const max=count(G.S,from,me,p=>p.k==='w');
+  if(max==1){ act(moveAct(from,to,1)); ui.sel=to; render(); return; }
   ui.ask={from,to,max,x,y}; render();
 }
 export const boardCallbacks={
   onClick(c,x,y){ if(!G.S||G.S.phase==='lobby') return;
-    if(ui.sel&&ui.sel!=c&&canMove(ui.sel,c)) return startMove(ui.sel,c,x,y);
-    ui.sel=ui.sel==c?null:c; ui.ask=null; render(); },
+    if(typeof c==='string'&&!G.S.P?.[4]) return;
+    if(ui.sel&&ui.sel!==c&&canMove(ui.sel,c)) return startMove(ui.sel,c,x,y);
+    ui.sel=ui.sel===c?null:c; ui.ask=null; render(); },
   canDrag:c=>movable(c), canMove, onDrag:(a,b,x,y)=>startMove(a,b,x,y),
 };
 
@@ -49,7 +69,7 @@ export function render(){
   document.body.classList.toggle('ingame',!!inGame);
   if(inGame) setInsets(innerWidth<900?0:64, innerWidth<900?0:390, 104, 196); else setInsets(0,0,52,0);
   const me=inGame?facOf(S,G.token):0;
-  const reach=new Set(); if(inGame&&ui.sel&&movable(ui.sel)) nbrs(ui.sel,true).forEach(n=>canMove(ui.sel,n)&&reach.add(n));
+  const reach=new Set(); if(inGame&&ui.sel!=null&&hasMine(ui.sel)&&myTurn()) SPOTS.forEach(b=>canMove(ui.sel,b)&&reach.add(b));
   updateBoard(inGame?S:null,inGame?ui.sel:null,reach,S?.step);
   if(G.verBad){ app.innerHTML=`<div class="center"><div class="box"><h2>Version mismatch</h2><p>This page is out of date. Please reload the page.</p><button class="pri" onclick="location.reload()">Reload</button></div></div>`; return; }
   if(!G.room||!S||(!G.local&&!seated())){ app.innerHTML=renderHome()+renderHelp(); return; }
@@ -80,8 +100,9 @@ function renderHome(){
   <button style="margin-top:10px" data-ui="test">Open test table</button>`}
   </div></div>`;
 }
+const optRow=(label,k,vals,cur,lbl=v=>v)=>`<div class="row" style="margin-top:12px"><span>${label}</span>${vals.map(v=>`<button class="sm ${cur===v?'pri':''}" data-a='${J({t:'opt',k,v})}'>${esc(lbl(v))}</button>`).join('')}</div>`;
 function renderLobby(){
-  const S=G.S, me=S.seats.find(x=>x.token===G.token);
+  const S=G.S, me=S.seats.find(x=>x.token===G.token), o=me.opt||{};
   return `<div class="center wide">
   <div class="box row" style="justify-content:space-between"><div><h4>Room code</h4><div class="code">${esc(G.room)}</div></div>
    <div style="flex:1;max-width:460px"><h4>Invite link</h4><div class="row"><input readonly value="${esc(location.href)}" style="flex:1"><button data-ui="copy">Copy</button></div></div></div>
@@ -94,8 +115,9 @@ function renderLobby(){
      <b>${FAC[f].name}</b><div class="look">${FAC[f].look}</div><div class="mute" style="font-size:12px">${FAC[f].desc}</div>
      <button class="sm" data-ui="rules" data-f="${f}" style="margin-top:6px">📜 Rules</button>${by?`<span class="small"> ▸ ${esc(by.name)}</span>`:''}</div>`}).join('')}
    </div>
-   ${me.fac==2?`<div class="row" style="margin-top:12px"><span>Ruler:</span>${LEADERS.map((L,i)=>`<button class="sm ${(me.opt.leader??3)==i?'pri':''}" title="${esc(L.t)}" data-a='${J({t:'opt',k:'leader',v:i})}'>${L.n}</button>`).join('')}</div>`:''}
-   ${me.fac==4?`<div class="row" style="margin-top:12px"><span>Character:</span>${CHARS.map((C,i)=>`<button class="sm ${(me.opt.char??0)==i?'pri':''}" title="${esc(C.items.join(', ')+' — '+C.t)}" data-a='${J({t:'opt',k:'char',v:i})}'>${C.n}</button>`).join('')}</div>`:''}
+   ${me.fac==1?optRow('Home corner:','corner',[1,3,10,12],o.corner??1,v=>'Clearing '+v):''}
+   ${me.fac==2?`<div class="row" style="margin-top:12px"><span>Leader:</span>${LEADERS.map((L,i)=>`<button class="sm ${(o.leader??1)==i?'pri':''}" title="${esc(L.t)}" data-a='${J({t:'opt',k:'leader',v:i})}'>${L.n}</button>`).join('')}</div>`:''}
+   ${me.fac==4?`<div class="row" style="margin-top:12px"><span>Character:</span>${CHARS.map((C,i)=>`<button class="sm ${(o.char??0)==i?'pri':''}" title="${esc(C.items.join(', ')+' — '+C.t)}" data-a='${J({t:'opt',k:'char',v:i})}'>${C.n}</button>`).join('')}</div>`+optRow('Start forest:','forest',Object.keys(FORESTS),o.forest??'C',v=>'🌲 '+v):''}
   </div>
   <div class="box"><p class="mute" style="margin-top:0">Needs the ${FAC[1].short}, ${FAC[2].short} or ${FAC[5].short} · ${FAC[3].name} needs 3+ players · ${FAC[4].name} needs 4+ players. Seating & first player are random.</p>
   ${G.token===S.host?`<button class="pri" data-a='${J({t:'start'})}'>Start game</button>`:'<span class="mute">Waiting for the host to start…</span>'}</div></div>`;
@@ -111,24 +133,34 @@ function cardHTML(id,sel){ const c=CARDS[id], Su=SUITS[c.s];
    <div class="ct">${esc(c.text||'')}</div>
    <div class="cc" title="${c.cost?'To craft you need crafting spots in: '+costText(c.cost):'This card cannot be crafted'}">${c.cost?`<span class="cl2">cost</span>${costPips(c.cost)}`:'<span class="cl2">can’t craft</span>'}</div></div>`; }
 const miniCard=(id,attr='')=>{ const c=CARDS[id]; return `<span class="mini" style="--sc:${SUITS[c.s].c}" ${attr} title="${esc(c.text||'')}">${SUITS[c.s].i} ${esc(c.name)}</span>`; };
+const ITEM_ORDER=['bag','coins','tea','crossbow','hammer','torch','sword','boots'];
+function helpItem(P){ if(P.items[ui.helpItem]?.s==='up') return ui.helpItem; // shortcut: if none picked, the least useful face-up item is used
+  for(const k of ITEM_ORDER){ const i=P.items.findIndex(x=>x.k===k&&x.s==='up'); if(i>=0) return i; } return -1; }
 
-// what a card can be dropped on: {icon,label,sub,a,why}
+// what a card can be dropped on: {icon,label,sub,a,why}. Only allowed targets are shown, plus Craft (greyed with the reason).
 function targets(id){
-  const S=G.S, me=meNow(), P=S.P[me], c=CARDS[id], mine=myTurn(), t=[];
-  const nt=mine?'':'Not your turn';
-  t.push({icon:'⚒',label:'Craft',sub:c.cost?costText(c.cost):'can’t craft',a:{t:'craft',card:id},why:!c.cost?'This card can’t be crafted':nt});
-  for(const [z,l] of Object.entries(FAC[me].zones)) if(z!=='perm') t.push({icon:'📥',label:l,sub:'add card',a:{t:'toZone',zone:z,card:id}});
-  if(c.type==='dom') t.push({icon:'👑',label:'Declare claim',sub:'needs 10 pts',a:{t:'activateDom',card:id},why:nt||(S.step!=2?'Only in your Day':P.score<10?'You need 10 points first':'')});
-  if(me==1) t.push({icon:'➕',label:'+1 action',sub:'Moon card',a:{t:'extraAct',card:id},why:nt||(S.step!=2?'Only in your Day':c.s!=4?'Needs a ☾ Moon card':'')});
-  for(const d of S.domPool) t.push({icon:'👑',label:'Take '+CARDS[d].name,sub:'spend this card',a:{t:'takeDom',dom:d,pay:id},why:nt});
-  t.push({icon:'🗑',label:'Discard',sub:'spend / throw away',a:{t:'discard',card:id}});
-  return t;
+  const S=G.S, me=meNow(), P=S.P[me], c=CARDS[id], t=[], add=(icon,label,sub,a)=>t.push({icon,label,sub,a,why:chk(a)});
+  add('⚒','Craft',c.cost?costText(c.cost):'can’t craft',{t:'craft',card:id});
+  if(me==6) add('🪙','Craft for the till','+1 to your till',{t:'craft',card:id,alt:true});
+  if(c.type==='dom') add('👑','Declare claim','needs 10 pts',{t:'activateDom',card:id});
+  for(const d of S.domPool) add('👑','Take '+CARDS[d].name,'spend this card',{t:'takeDom',dom:d,pay:id});
+  if(me==1){ add('➕','+1 action','Moon card',{t:'extraAct',card:id});
+    for(let k=1;k<=12;k++) if(count(S,k,1,p=>p.ty==='mill')) add('🪵',`Timber in ${k}`,'1 action',{t:'cube',c:k,card:id}); }
+  if(me==2) for(const z of COLS) add('📥',FAC[2].zones[z],'add to orders',{t:'addOrder',card:id,z});
+  if(me==3){ add('📥','Backers','add a backer',{t:'addSup',card:id}); add('🎖','Train captain','matches a hideout',{t:'train',card:id}); }
+  if(me==4){ const pc=pawnAt(S), i=helpItem(P);
+    if(pc) for(const g of new Set(S.map[pc].filter(p=>p.f!=4).map(p=>p.f))){ add('🧺','Help '+FAC[g].short,i>=0?'turns '+P.items[i].k+' face down':'no face-up item',{t:'help',to:g,card:id,i});
+      for(const it of new Set(S.P[g].crafted)) add('🧺',`Help ${FAC[g].short} + take ${it}`,'',{t:'help',to:g,card:id,i,item:it}); } }
+  if(me==5){ if(typeof ui.sel==='number'){ add('⛩',`Shrine in ${ui.sel}`,'reveal',{t:'reveal',card:id,use:'garden',c:ui.sel}); add('🍄',`Warrior in ${ui.sel}`,'reveal',{t:'reveal',card:id,use:'warrior',c:ui.sel}); }
+    add('⭐','Score its suit','reveal + spend a card',{t:'reveal',card:id,use:'score'}); add('🔥','+1 zealot','Moon card',{t:'reveal',card:id,use:'zealot'}); }
+  add('🗑','Discard','only over 5 cards at the end',{t:'discard',card:id});
+  return t.filter((x,i)=>i==0||!x.why);
 }
 function cardAct(a,why){ if(why) return G.toast(why); ui.card=null; act(a); }
 
 // ---------- game screen ----------
 function renderGame(me){
-  const S=G.S, cur=S.order[S.turn], mine=myTurn();
+  const S=G.S, cur=S.order[S.turn];
   let track=`<div class="tch">Score</div>`; for(let n=30;n>=0;n--){ const here=Object.keys(S.P).filter(f=>S.P[f].score==n&&S.P[f].dom==null);
     track+=`<div class="tc ${n==30?'win':''}" title="${n==30?'30 points wins the game':n+' points'}"><b>${n}</b>${here.map(f=>`<span class="tok" style="background:${FAC[f].color}" title="${FAC[f].name}: ${n} points">${FAC[f].short[0]}</span>`).join('')}</div>`; }
   const steps=PHASES.map((p,i)=>`<span class="ph ${S.step==i+1&&S.phase==='play'?'on':S.step>i+1?'done':''}">${p.i} ${p.n}</span>`).join('<span class="arr">→</span>');
@@ -138,89 +170,151 @@ function renderGame(me){
      ${G.local?`<span class="mute small">Playing as</span>${S.order.map(f=>`<button class="sm ${f==me?'pri':''}" data-ui="as" data-f="${f}" title="Act as ${FAC[f].name}">${fdot(f)} ${FAC[f].short}</button>`).join('')}
      <label class="chk" title="Automatically switch to whoever has to act"><input type="checkbox" data-ui="follow" ${ui.follow?'checked':''}> auto</label>`:''}
      <button class="sm" data-ui="help">? Help</button></div>
-   ${S.phase==='play'?renderGuide(me,mine):''}
+   ${S.phase==='play'?renderGuide(me):''}
    <div id="track" class="glass">${track}</div>
-   <div id="side" class="glass">${renderSide(me,mine)}</div>
-   <div id="handbar" class="glass">${renderHand(me,mine)}</div>
+   <div id="side" class="glass">${renderSide(me)}</div>
+   <div id="handbar" class="glass">${renderHand(me)}</div>
    <div id="hint3d">🖱 Drag empty ground to rotate · right-drag to pan · scroll to zoom</div>
-   ${renderAsk()}${renderModal(me)}${renderRules()}${renderHelp()}`;
+   ${renderAsk()}${renderPrompt(me)}${renderRules()}${renderHelp()}`;
 }
-function renderGuide(me,mine){
-  const S=G.S, cur=S.order[S.turn], ph=PHASES[S.step-1];
-  if(!mine) return `<div id="guide" class="glass wait"><div class="gh">${ph.i} ${ph.n} <span class="mute">· ${fname(cur)}</span></div>
-    <div class="mute">${S.battle?'A battle is being fought…':`Waiting for ${esc(S.P[cur].name)} to finish their ${ph.n.toLowerCase()}.`}</div></div>`;
-  const P=S.P[me], chk={wood:!!S.tf?.wood,drew:!!S.tf?.drew,hand5:P.hand.length<=5};
-  const list=GUIDE[me][S.step-1].map((x,i)=>{ const o=typeof x==='string'?{t:x}:x, done=o.chk&&chk[o.chk];
-    return `<li class="${done?'done':''}"><span class="num">${done?'✓':i+1}</span><span>${o.t}</span></li>`; }).join('');
-  const acts=me==1&&S.step==2?`<div class="acts">Actions left: ${'<span class="pipA on"></span>'.repeat(Math.max(0,P.acts||0))}${'<span class="pipA"></span>'.repeat(Math.max(0,3-(P.acts||0)))}${P.freeMove?' <span class="chip">+1 free move</span>':''}</div>`:'';
-  const quick=me==1?(S.step==1?`<button class="${S.tf?.wood?'':'glow'}" data-a='${J({t:'woodAll'})}' ${S.tf?.wood?'disabled':''}>🪵 Timber at every sawmill</button>`:
-    S.step==2?`<button data-a='${J({t:'recruitAll'})}' ${S.tf?.recruit?'disabled':''} title="Costs 1 action, once per turn">🛡 Recruit at every barracks</button>`:''):'';
-  const handOver=S.step==3&&P.hand.length>5;
-  return `<div id="guide" class="glass ${ui.guideMin?'min':''}"><div class="gh row" style="justify-content:space-between"><span>${ph.i} ${ph.n} <span class="mute">· Phase ${S.step} of 3 · ${ph.t}</span></span><button class="sm" data-ui="gmin" title="${ui.guideMin?'Show steps':'Hide steps'}">${ui.guideMin?'▾':'▴'}</button></div>
-    ${ui.guideMin?'':`<ol>${list}</ol>`}${acts}
-    <div class="row gbtns">${quick}<button data-a='${J({t:'draw'})}' class="${S.step==3&&!S.tf?.drew?'glow':''}">🂠 Draw card</button>
-    <button class="pri ${handOver?'':'glow'}" data-a='${J({t:'next'})}' ${handOver?'disabled title="Discard down to 5 cards first"':''}>${S.step<3?`Done → ${PHASES[S.step].n}`:'End turn ✓'}</button></div></div>`;
-}
-function renderSide(me,mine){
-  const S=G.S, P=S.P[me];
-  let h='';
-  if(ui.sel){ const c=ui.sel, r=ruler(S,c), fs=[...new Set(S.map[c].map(p=>p.f))], su=SUITS[CL[c].s];
-    h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Clearing ${c} <span style="color:${su.c}">${su.i} ${su.n}</span></h3><button class="sm" data-ui="desel" title="Close">✕</button></div>
-    <div class="mute small" style="margin:4px 0 8px">👑 ${r?fname(r)+' rules here':'Nobody rules here'} · 🏠 ${freeSlots(S,c)} of ${CL[c].slots} building spots free${S.ruins[c]?' · 🏚 ruins':''}${homeOf(S)==c?' · Ironbark Keep':''}${CORNERS.flat().includes(c)?' · corner':''}</div>`;
-    for(const f of fs){ const types={}; S.map[c].filter(p=>p.f==f).forEach(p=>types[p.ty]=(types[p.ty]||0)+1);
-      h+=`<div class="row" style="margin-bottom:4px">${fdot(f)}<b class="small">${FAC[f].short}</b>${Object.entries(types).map(([ty,n])=>`<span class="chip">${FAC[f].pieces[ty][2]} ×${n}${mine&&ty!=='pawn'?` <button class="sm" title="Remove one${f!=me&&FAC[f].pieces[ty][0]!=='w'?' (+1 point)':''}" data-a='${J({t:'remove',c,f,ty})}'>−</button>`:''}</span>`).join('')}</div>`; }
-    if(mine){
-      if(movable(c)) h+=`<div class="tip">👣 To move: click a <b style="color:#7cc4ff">glowing</b> clearing, or drag from here to it.</div>`;
-      const en=fs.filter(f=>f!=me); if(en.length&&movable(c)) h+=`<h4>Battle here</h4><div class="row">${en.map(f=>`<button class="dang" data-a='${J({t:'battle',c,def:f})}'>⚔ Attack ${FAC[f].short}</button>`).join('')}</div>`;
-      if(me==4&&S.ruins[c]&&count(S,c,4)) h+=`<div style="margin-top:8px"><button data-a='${J({t:'search'})}'>🔦 Search ruins (uses torch, +1 point)</button></div>`;
-      const placeable=Object.entries(P.supply).filter(([ty,n])=>n>0&&ty!=='home'&&ty!=='pawn');
-      if(placeable.length) h+=`<h4>Place here</h4><div class="row">${placeable.map(([ty,n])=>`<button class="sm" data-a='${J({t:'place',c,ty})}' title="${n} left in your supply">+ ${FAC[me].pieces[ty][2]} <span class="mute">(${n})</span></button>`).join('')}</div>`;
-    }
-    h+=`</div>`;
-  } else h+=`<div class="sec tip">👆 Click a clearing on the board to see what’s there${myTurn()?' and act there':''}.</div>`;
+// a button that runs an action if the engine allows it; hidden when not allowed unless `show`
+const btn=(label,a,cls='',show=false)=>{ const why=chk(a); return why&&!show?'':`<button class="${cls}" ${why?`disabled title="${esc(why)}"`:''} data-a='${J(a)}'>${label}</button>`; };
 
-  h+=`<div class="sec" style="border-color:${FAC[me].color}"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${fname(me)}</h3>
-    <span>${P.dom!=null?'<span class="chip">claim active</span>':`<b style="font-size:20px">${P.score}</b> points`} ${mine?`<button class="sm" data-a='${J({t:'score',n:-1})}' title="Take away 1 point">−</button><button class="sm" data-a='${J({t:'score',n:1})}' title="Add 1 point">+</button>`:''}</span></div>
-    <div class="row" style="justify-content:space-between"><div class="look small">${FAC[me].look}</div><button class="sm" data-ui="rules" data-f="${me}">📜 My rules</button></div>`;
-  if(P.dom!=null) h+=`<div style="margin:6px 0">${miniCard(P.dom)}${P.coalition?` teamed with ${FAC[P.coalition].short}`:''}</div>`;
-  const ctrs=Object.entries(P.counters); if(ctrs.length) h+=`<div style="margin-top:6px">${ctrs.map(([k,v])=>`<div class="kv"><span class="mute">${COUNTER_NAMES[k]}</span><span><button class="sm" data-a='${J({t:'ctr',k,d:-1})}'>−</button> <b>${k==='target'?SUITS[v]?.n||v:v}</b> <button class="sm" data-a='${J({t:'ctr',k,d:1})}'>+</button></span></div>`).join('')}</div>`;
-  if(me==2){ const L=LEADERS[P.leader]; h+=`<div class="kv"><span class="mute">${L.n}</span><span class="small">${L.t}</span></div>${mine?`<button class="sm dang" data-a='${J({t:'collapse'})}'>The court collapses</button>`:''}`; }
-  for(const [z,label] of Object.entries(FAC[me].zones)){ const cards=P.zones[z];
-    h+=`<h4>${label} (${cards.length})</h4><div>${cards.map(id=>miniCard(id,`data-ui="zc" data-z="${z}" data-id="${id}"`)).join('')||'<span class="mute small">empty</span>'}</div>`;
-    if(ui.zoneCard&&ui.zoneCard.z===z&&cards.includes(ui.zoneCard.id)&&CARDS[ui.zoneCard.id].type!=='fixed') h+=`<div class="row" style="margin-top:4px"><button class="sm" data-a='${J({t:'fromZone',zone:z,card:ui.zoneCard.id,dest:'hand'})}'>→ Hand</button><button class="sm" data-a='${J({t:'fromZone',zone:z,card:ui.zoneCard.id,dest:'discard'})}'>Spend / discard</button></div>`; }
-  if(me==4){
-    h+=`<h4>Items <span class="mute" style="text-transform:none">(click: ready → used → broken)</span></h4><div>${P.items.map((x,i)=>`<span class="chip item-${x.s}" data-a='${J({t:'itemCycle',i})}'>${x.k}</span>`).join('')}</div>
-    <div class="mute small" style="margin-top:4px">${CHARS[P.char].n} · torch: ${CHARS[P.char].t}</div>
-    <h4>Errands (done: ${[1,2,3].map(k=>SUITS[k].i+P.qdone[k]).join(' ')})</h4>${P.quests.map(q=>{const [qs,a,b]=QUESTS[q];return `<div class="kv"><span><span style="color:${SUITS[qs].c}">${SUITS[qs].i}</span> ${a} + ${b}</span>${mine?`<button class="sm" data-a='${J({t:'quest',q})}'>Complete</button>`:''}</div>`}).join('')}`;
-  }
-  if(P.crafted.length) h+=`<div class="mute small" style="margin-top:8px">Crafted items: ${P.crafted.join(', ')}</div>`;
-  h+=`</div>`;
+function renderGuide(me){
+  const S=G.S, cur=S.order[S.turn], ph=PHASES[S.step-1];
+  if(cur!=me||S.prompt) return `<div id="guide" class="glass wait"><div class="gh">${ph.i} ${ph.n} <span class="mute">· ${fname(cur)}</span></div>
+    <div class="mute">${S.prompt?`Waiting for ${fname(S.prompt.who)} to decide…`:`Waiting for ${esc(S.P[cur].name)} to finish their ${ph.n.toLowerCase()}.`}</div></div>`;
+  const P=S.P[me], done={begun:!!S.tf.begun,drew:!!S.tf.drew,hand5:P.hand.length<=5};
+  const list=GUIDE[me][S.step-1].map((x,i)=>{ const o=typeof x==='string'?{t:x}:x, ok=o.chk&&done[o.chk];
+    return `<li class="${ok?'done':''}"><span class="num">${ok?'✓':i+1}</span><span>${o.t}</span></li>`; }).join('');
+  let st='';
+  if(me==1&&S.step==2) st=`<div class="acts">Actions left: ${'<span class="pipA on"></span>'.repeat(Math.max(0,P.acts||0))}${'<span class="pipA"></span>'.repeat(Math.max(0,3-(P.acts||0)))}${S.tf.mv?' <span class="chip">+1 move left</span>':''}</div>`;
+  if(me==3&&S.step==3) st=`<div class="acts">Captain actions left: <b>${S.tf.off??0}</b></div>`;
+  if(me==6) st=`<div class="acts">Pearls: <b>${P.box.money.length}</b></div>`;
+  if(me==5&&S.step==1) st=`<div class="acts">Zealots: <b>${P.zealots}</b> · favored ${SI(P.target)} ${SN(P.target)}${P.strong?' (strong)':''}</div>`;
+  if(me==4&&S.step==1&&S.tf.begun) st=`<div class="acts">Refreshes left: <b>${S.tf.refresh||0}</b></div>`;
+  // things you can do from anywhere this phase
+  const g=[];
+  if(S.step==1&&!S.tf.begun){ g.push(btn('🌅 Start Dawn',{t:'begin'}));
+    if(canBuy(S)){ const G6=S.P[6]; g.push(`<div class="small mute" style="width:100%">Guild services (prices: A ${G6.price.A} · B ${G6.price.B} · C ${G6.price.C}):</div>`);
+      g.push(btn(`🌊 ${SERVICES.B}`,{t:'buy',svc:'B'},'sm')); g.push(btn(`🐸 ${SERVICES.C}`,{t:'buy',svc:'C'},'sm'));
+      for(const id of G6.hand) g.push(btn(`🂠 Take ${SI(CARDS[id].s)} ${esc(CARDS[id].name)}`,{t:'buy',svc:'A',card:id},'sm')); } }
+  if(me==1) g.push(btn('🛡 Recruit at every barracks',{t:'recruitAll'}));
+  if(me==6){ g.push(btn('🂠 Draw (1 pearl)',{t:'draw6'}));
+    if(S.step==3) for(const k of ['A','B','C']) g.push(`<span class="small">${k}:</span>`+[1,2,3,4].map(v=>`<button class="sm ${P.price[k]==v?'pri':''}" data-a='${J({t:'price',svc:k,v})}' title="${esc(SERVICES[k])}">${v}</button>`).join('')); }
+  for(const id of perms(S,me,'Census')) g.push(btn('📊 Census: discard for 1 pt per clearing you rule',{t:'census',card:id},'sm'));
+  for(const o of S.order) if(o!=me){
+    for(const id of perms(S,me,'Thief')) g.push(btn(`🦝 Thief: take from ${FAC[o].short}`,{t:'thief',card:id,from:o},'sm'));
+    for(const id of perms(S,me,'Exchange')) g.push(btn(`🔁 Exchange with ${FAC[o].short}`,{t:'exchange',card:id,other:o},'sm'));
+    for(const id of perms(S,me,'Spy')) g.push(btn(`👁 Spy on ${FAC[o].short}`,{t:'spy',card:id,other:o},'sm')); }
+  const nx={t:'next'}, why=chk(nx), over=S.step==3&&S.tf.drew&&P.hand.length>5;
+  const label=S.step<3?`Done → ${PHASES[S.step].n}`:S.tf.drew?'End turn ✓':`Finish turn${drawCount(S,me)?` (draw ${drawCount(S,me)})`:''}`;
+  return `<div id="guide" class="glass ${ui.guideMin?'min':''}"><div class="gh row" style="justify-content:space-between"><span>${ph.i} ${ph.n} <span class="mute">· Phase ${S.step} of 3 · ${ph.t}</span></span><button class="sm" data-ui="gmin" title="${ui.guideMin?'Show steps':'Hide steps'}">${ui.guideMin?'▾':'▴'}</button></div>
+    ${ui.guideMin?'':`<ol>${list}</ol>`}${st}
+    <div class="row gbtns">${g.join('')}
+    <button class="pri ${why||over?'':'glow'}" data-a='${J(nx)}' ${why||over?`disabled title="${esc(over?'Discard down to 5 cards first':why)}"`:''}>${label}</button></div>
+    ${why||over?`<div class="warn small">${esc(over?'Drag cards onto 🗑 Discard until you have 5.':why)}</div>`:''}</div>`;
+}
+
+// every action possible in clearing c right now
+function clearingActions(c){
+  const S=G.S, me=meNow(), P=S.P[me], o=[], add=(l,a,cls)=>{ const b=btn(l,a,cls); if(b) o.push(b); };
+  const en=[...new Set(S.map[c].filter(p=>p.f!=me).map(p=>p.f))];
+  for(const d of en){ const n=FAC[d].short;
+    add(`⚔ Attack ${n}`,{t:'battle',c,def:d},'dang');
+    if(perms(S,me,'Brutal').length) add(`⚔ Brutal attack ${n}`,{t:'battle',c,def:d,brutal:true},'dang');
+    for(const id of perms(S,me,'Skirmish')) add(`⚔ Skirmish ${n} (free)`,{t:'battle',c,def:d,via:'skirmish',card:id},'dang');
+    if(me==5){ add(`⚔ Attack ${n} (zealot battle ready)`,{t:'battle',c,def:d,via:'zA'},'dang'); add(`🔥 Zealots: battle ${n}`,{t:'zA',c,def:d},'dang'); add(`🔥 Zealots: convert a ${n} warrior`,{t:'zB',c,def:d});
+      for(const ty of new Set(S.map[c].filter(p=>p.f==d&&p.k==='b').map(p=>p.ty))) add(`🔥 Zealots: ${FAC[d].pieces[ty][2]} → shrine`,{t:'zC',c,def:d,ty}); }
+    if(me==4&&pawnAt(S)==c){ for(const [g,r] of Object.entries(P.rel)) if(r===3&&g!=d) add(`⚔ Attack ${n} with ${FAC[g].short}`,{t:'battle',c,def:d,ally:+g},'dang');
+      add(`🏹 Shoot a ${n} warrior`,{t:'shoot',def:d});
+      for(const ty of new Set(S.map[c].filter(p=>p.f==d&&p.k!=='w').map(p=>p.ty))) add(`🏹 Shoot ${n} ${FAC[d].pieces[ty][2]}`,{t:'shoot',def:d,ty});
+      if(P.char===0) add(`🔦 Take a card from ${n}`,{t:'special',from:d}); } }
+  if(me==2){ const z=pendingCol(S);
+    if(z) for(const id of P.zones[z]) if(!S.tf.od.includes(id)){ const L=`${SI(CARDS[id].s)} ${FAC[2].zones[z]}`;
+      if(z==='battle') for(const d of en) add(`${L}: attack ${FAC[d].short}`,{t:'order',card:id,c,def:d},'dang');
+      else if(z!=='move') add(L,{t:'order',card:id,c}); } }
+  if(me==1){ for(const ty of ['mill','shop','post']) add(`🏠 Build ${FAC[1].pieces[ty][2]}`,{t:'build',c,ty}); }
+  if(me==3){ add('🔥 Revolt here (2 backers)',{t:'revolt',c},'dang'); add('🚩 Raise a banner here',{t:'spread',c}); add('🛡 Recruit a sprite (captain)',{t:'recruit3',c}); add('🚩 Swap a sprite for a banner (captain)',{t:'swap',c}); }
+  if(me==4&&pawnAt(S)==c){ add('🔦 Search the ruins',{t:'search'});
+    if(P.char===2) add('🔦 Mend 3 items and end your Day',{t:'special'});
+    if(P.char===4) add('🔥 Burn this clearing',{t:'special'},'dang');
+    if(P.char===1) for(const id of new Set(S.discard)) add(`🔦 Take ${SI(CARDS[id].s)} ${esc(CARDS[id].name)} from the discard`,{t:'special',card:id});
+    if(P.char===5) for(const a of en) for(const d of en) if(a!=d) add(`🎭 Make ${FAC[a].short} attack ${FAC[d].short}`,{t:'special',att:a,def:d},'dang'); }
+  if(me==6){ add('🐸 Recruit (1 pearl)',{t:'recruit6',c}); add('⚓ Open a dock (2 pearls)',{t:'post',c}); }
+  for(const id of perms(S,me,'Levy')) add('🎒 Levy: remove your warrior, draw',{t:'levy',c,card:id});
+  return o;
+}
+function renderSide(me){
+  const S=G.S, P=S.P[me], mine=S.phase==='play'&&S.order[S.turn]==me;
+  let h='';
+  if(typeof ui.sel==='string'){ const F=FORESTS[ui.sel];
+    h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3 style="margin:0">🌲 Forest ${ui.sel}</h3><button class="sm" data-ui="desel">✕</button></div>
+     <div class="mute small">Touches clearings ${F.cl.join(', ')} · next to forests ${F.adj.join(', ')}. Only the Drifter can stand in a forest (at Dawn).</div>${S.pawnF===ui.sel?'<div class="tip small">The Drifter is resting here: items are repaired at Dusk.</div>':''}</div>`;
+  } else if(ui.sel){ const c=ui.sel, r=ruler(S,c), fs=[...new Set(S.map[c].map(p=>p.f))], su=SUITS[CL[c].s];
+    h+=`<div class="sec"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Clearing ${c} <span style="color:${su.c}">${su.i} ${su.n}</span></h3><button class="sm" data-ui="desel" title="Close">✕</button></div>
+    <div class="mute small" style="margin:4px 0 8px">👑 ${r?fname(r)+' rules here':'Nobody rules here'} · 🏠 ${freeSlots(S,c)} of ${CL[c].slots} building spots free${S.ruins[c]?' · 🏚 ruins':''}${homeOf(S)==c?' · Ironbark Keep':''}${CORNERS.flat().includes(c)?' · corner':''}${S.burned.includes(c)?' · 🔥 burned out':''}</div>`;
+    for(const f of fs){ const types={}; S.map[c].filter(p=>p.f==f).forEach(p=>types[p.ty]=(types[p.ty]||0)+1);
+      h+=`<div class="row" style="margin-bottom:4px">${fdot(f)}<b class="small">${FAC[f].short}</b>${Object.entries(types).map(([ty,n])=>`<span class="chip">${FAC[f].pieces[ty][2]} ×${n}</span>`).join('')}</div>`; }
+    if(mine&&!S.prompt){
+      if(movable(c)) h+=`<div class="tip">👣 To move: click a <b style="color:#7cc4ff">glowing</b> spot, or drag from here to it.</div>`;
+      const acts=clearingActions(c); h+=acts.length?`<h4>Do here</h4><div class="row">${acts.join('')}</div>`:`<div class="mute small">Nothing you can do here right now.</div>`; }
+    h+=`</div>`;
+  } else h+=`<div class="sec tip">👆 Click a clearing on the board to see what’s there${mine?' and what you can do there':''}.</div>`;
+  h+=factionPanel(me,mine);
   if(G.local) h+=renderCheats(me);
-  h+=`<div class="sec"><h4>Players <span class="mute" style="text-transform:none">— click one for its rules${ui.card!=null?'':''}</span></h4>${S.order.map(f=>{const Q=S.P[f];return `<div class="pl clickable ${f==S.order[S.turn]?'cur':''}" data-ui="rules" data-f="${f}" ${f!=me?`data-drop='${J({icon:'🎁',a:{t:'give',to:f}})}'`:''} title="Show ${FAC[f].name} rules">${fdot(f)}<span class="nm"><b>${FAC[f].short}</b> ${esc(Q.name)}${f==me?' (you)':''}</span><span class="mute" title="${Q.hand.length} cards in hand">🂠 ${Q.hand.length}</span><b title="points">${Q.dom!=null?'★':Q.score}</b></div>
-    ${f==6&&f!=me?`<div class="indent">${Q.hand.map(id=>miniCard(id)).join('')}</div>`:''}
+  const spied=mine&&S.tf.spy;
+  h+=`<div class="sec"><h4>Players <span class="mute" style="text-transform:none">— click one for its rules</span></h4>${S.order.map(f=>{const Q=S.P[f];return `<div class="pl clickable ${f==S.order[S.turn]?'cur':''}" data-ui="rules" data-f="${f}" title="Show ${FAC[f].name} rules">${fdot(f)}<span class="nm"><b>${FAC[f].short}</b> ${esc(Q.name)}${f==me?' (you)':''}</span><span class="mute" title="${Q.hand.length} cards in hand">🂠 ${Q.hand.length}</span><b title="points">${Q.dom!=null?'★':Q.score}</b></div>
+    ${(f==6||f==spied)&&f!=me?`<div class="indent">${Q.hand.map(id=>miniCard(id)).join('')}</div>`:''}
     ${Q.zones.perm.length&&f!=me?`<div class="indent">${Q.zones.perm.map(id=>miniCard(id)).join('')}</div>`:''}`}).join('')}</div>`;
   h+=`<div class="sec"><h4>Item supply</h4><div>${Object.entries(S.items).map(([k,n])=>`<span class="chip" style="${n?'':'opacity:.4'}">${k} ×${n}</span>`).join('')}</div>
-   <h4>Deck ${S.deck.length} · Discard ${S.discard.length}</h4>
+   <h4>Deck ${S.deck.length} · Discard ${S.discard.length}${S.P[5]?` · Spent ${S.spent.length}`:''}</h4>
    ${S.discard.length?`<div style="max-height:84px;overflow:auto">${S.discard.slice().reverse().map(id=>miniCard(id)).join('')}</div>`:''}
    ${S.domPool.length?`<h4>Claims beside the map</h4><div>${S.domPool.map(id=>miniCard(id)).join('')}</div>`:''}</div>`;
   h+=`<div class="sec"><h4>Log</h4><div class="log">${S.log.slice().reverse().map(m=>`<div>${esc(m)}</div>`).join('')}</div></div>`;
   return h;
 }
+function factionPanel(me,mine){
+  const S=G.S, P=S.P[me];
+  let h=`<div class="sec" style="border-color:${FAC[me].color}"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${fname(me)}</h3>
+    <span>${P.dom!=null?'<span class="chip">claim active</span>':`<b style="font-size:20px">${P.score}</b> points`}</span></div>
+    <div class="row" style="justify-content:space-between"><div class="look small">${FAC[me].look}</div><button class="sm" data-ui="rules" data-f="${me}">📜 My rules</button></div>`;
+  if(P.dom!=null) h+=`<div style="margin:6px 0">${miniCard(P.dom)}${P.coalition?` teamed with ${FAC[P.coalition].short}`:''}</div>`;
+  const kv=(k,v)=>`<div class="kv"><span class="mute">${k}</span><span>${v}</span></div>`;
+  if(me==1) h+=kv('Timber on the map',8-P.supply.wood)+kv('Card draw at Dusk',drawCount(S,1));
+  if(me==2){ const L=LEADERS[P.leader], z=mine?pendingCol(S):null;
+    h+=kv('Leader',`${L.n} <span class="small mute">${L.t}</span>`)+(P.downLeaders.length?kv('Stepped down',P.downLeaders.map(i=>LEADERS[i].n).join(', ')):'');
+    h+=`<div class="order">${COLS.map(c=>`<div class="${c===z&&S.step==2?'now':''}"><b>${FAC[2].zones[c]}</b><br>${P.zones[c].map(id=>`<span class="${S.tf.od?.includes(id)&&mine?'done':''}">${miniCard(id)}</span>`).join('')}</div>`).join('')}</div>`; }
+  if(me==3) h+=kv('Captains',P.officers)+`<h4>Backers (${P.zones.sup.length})</h4><div>${P.zones.sup.map(id=>miniCard(id)).join('')||'<span class="mute small">none</span>'}</div>`;
+  if(me==4){
+    h+=`<h4>Items <span class="mute" style="text-transform:none">(carry ${carried(S)}/${carryLimit(S)}${mine&&S.step==1?' · click a used item to refresh':mine&&S.step==2?' · click a broken item to repair · click a ready one to pick it for helping':''})</span></h4>
+     <div>${P.items.map((x,i)=>{ const a=S.step==1&&x.s==='down'?{t:'refresh',i}:S.step==2&&x.s==='dmg'?{t:'repair',i}:null;
+       return `<span class="chip item-${x.s} ${ui.helpItem===i&&x.s==='up'?'sel':''}" ${a?`data-a='${J(a)}'`:x.s==='up'?`data-ui="hitem" data-i="${i}"`:''} title="${x.s==='up'?'ready':x.s==='down'?'used':'damaged'}">${x.k}</span>`; }).join('')}</div>
+     <div class="mute small" style="margin-top:4px">${CHARS[P.char].n} · ${CHARS[P.char].t}</div>
+     <h4>Relationships</h4>${Object.entries(P.rel).map(([g,r])=>kv(FAC[g].short,r==='h'?'😠 hostile':['neutral','★','★★','🤝 allied'][r]+(S.tf.helps?.[g]?` (+${S.tf.helps[g]} this turn)`:''))).join('')}
+     <h4>Errands (done: ${[1,2,3].map(k=>SI(k)+P.qdone[k]).join(' ')})</h4>${P.quests.map(q=>{const [qs,a,b]=QUESTS[q];return `<div class="kv"><span><span style="color:${SUITS[qs].c}">${SI(qs)}</span> ${a} + ${b}</span>${mine?btn('Complete',{t:'quest',q},'sm'):''}</div>`}).join('')}`; }
+  if(me==5) h+=kv('Zealots',P.zealots)+kv('Favored suit',`${SI(P.target)} ${SN(P.target)}${P.strong?' · strong':''}`)+`<h4>Revealed (${P.zones.rev.length})</h4><div>${P.zones.rev.map(id=>miniCard(id,'class="revealed"')).join('')||'<span class="mute small">none</span>'}</div>`;
+  if(me==6){ const B=P.box, own=o=>[...new Set(o)].map(f=>`${FAC[f].short} ×${o.filter(x=>x==f).length}`).join(', ')||'—';
+    h+=kv('Till (payments)',own(B.pay))+kv('Pearls',own(B.money))+kv('Committed',B.used.length)+kv('On docks',[1,2,3].map(k=>`${SI(k)}${B.track[k].length}`).join(' '))+kv('Prices',`A ${P.price.A} · B ${P.price.B} · C ${P.price.C}`); }
+  if(P.zones.perm.length) h+=`<h4>In front of you</h4><div>${P.zones.perm.map(id=>miniCard(id)).join('')}</div>`;
+  if(P.crafted.length) h+=`<div class="mute small" style="margin-top:8px">Crafted items: ${P.crafted.join(', ')}</div>`;
+  return h+`</div>`;
+}
 function renderCheats(me){
-  const c=ui.sel, cheat=o=>J({t:'cheat',f:me,...o});
-  return `<div class="sec cheat"><h4>🧪 Test tools (${FAC[me].short})</h4>
+  const c=typeof ui.sel==='number'?ui.sel:null, cheat=o=>J({t:'cheat',f:me,...o});
+  return `<div class="sec cheat"><h4>🧪 Test tools (${FAC[me].short}) — skip the rules</h4>
    <div class="row"><select data-ui="cheatcard"><option value="">Give me a card…</option>${CARDS.slice(0,DECK_SIZE).map(x=>`<option value="${x.id}">${SUITS[x.s].i} ${SUITS[x.s].n} · ${esc(x.name)}</option>`).join('')}</select></div>
    <div class="row" style="margin-top:6px">
     <button class="sm" data-a='${cheat({k:'draw',n:3})}'>Draw 3</button>
     <button class="sm" data-a='${cheat({k:'score',n:5})}'>+5 pts</button><button class="sm" data-a='${cheat({k:'score',n:-5})}'>−5 pts</button>
-    <button class="sm" data-a='${cheat({k:'refresh'})}'>Refresh crafting${me==4?' & items':''}</button>
+    <button class="sm" data-a='${cheat({k:'refresh'})}'>Refill this turn’s limits</button>
     <button class="sm" data-a='${cheat({k:'turn'})}'>Make it my turn</button>
     <button class="sm" data-a='${cheat({k:'ruins'})}'>Reset ruins</button></div>
    ${me==4?`<div class="row" style="margin-top:6px">${['boots','torch','sword','hammer','crossbow','tea','coins','bag'].map(k=>`<button class="sm" data-a='${cheat({k:'item',item:k})}'>+${k}</button>`).join('')}</div>`:''}
    ${c?`<div class="row" style="margin-top:6px"><span class="mute small">Spawn in ${c}:</span>${Object.keys(FAC[me].pieces).filter(t=>t!=='pawn'&&t!=='home').map(ty=>`<button class="sm" data-a='${cheat({k:'piece',c,ty})}'>${FAC[me].pieces[ty][2]}</button>`).join('')}</div>`:'<div class="mute small" style="margin-top:6px">Select a clearing to spawn pieces there.</div>'}
    <div class="row" style="margin-top:6px"><button class="sm" data-ui="newtest">New test game</button><button class="sm" data-ui="leave">Exit</button></div></div>`;
 }
-function renderHand(me,mine){
+function renderHand(me){
   const S=G.S, P=S.P[me], c=ui.card!=null&&P.hand.includes(ui.card)?CARDS[ui.card]:null;
   const info=c?`<b>${esc(c.name)}</b><div class="small">${esc(c.text||'')}</div><div class="mute small">${c.cost?'Craft cost: '+costText(c.cost):'Cannot be crafted'}</div>
      <div class="row">${targets(c.id).map(t=>`<button class="sm" ${t.why?'disabled':''} title="${esc(t.why||'')}" data-ui="cardact" data-x='${J(t)}'>${t.icon} ${esc(t.label)}</button>`).join('')}</div>`
@@ -230,22 +324,18 @@ function renderHand(me,mine){
 }
 function renderAsk(){
   const a=ui.ask; if(!a) return '';
-  const me=meNow(), nm=FAC[me].pieces.warrior?.[2]||'piece', nums=[...Array(Math.min(a.max,9)).keys()].map(i=>i+1);
+  const me=meNow(), nm=a.ally?FAC[a.ally].pieces.warrior[2]:FAC[me].pieces.warrior?.[2]||'piece', lo=a.ally?0:1, nums=[...Array(Math.min(a.max,9)-lo+1).keys()].map(i=>i+lo);
   const x=Math.min(a.x,innerWidth-300), y=Math.max(60,a.y-140);
-  return `<div class="askpop glass" style="left:${x}px;top:${y}px"><div class="row" style="justify-content:space-between"><b>Move how many ${nm}s?</b><button class="sm" data-ui="askx">✕</button></div>
-   <div class="mute small">Clearing ${a.from} → ${a.to}</div>
+  return `<div class="askpop glass" style="left:${x}px;top:${y}px"><div class="row" style="justify-content:space-between"><b>${a.ally?`Bring how many allied ${nm}s?`:`Move how many ${nm}s?`}</b><button class="sm" data-ui="askx">✕</button></div>
+   <div class="mute small">${a.from} → ${a.to}</div>
    <div class="row" style="margin-top:8px">${nums.map(n=>`<button class="num" data-ui="go" data-n="${n}">${n}</button>`).join('')}${a.max>9?`<button class="num" data-ui="go" data-n="${a.max}">All ${a.max}</button>`:`<button class="num pri" data-ui="go" data-n="${a.max}">All</button>`}</div></div>`;
 }
-function renderModal(me){
-  const b=G.S.battle; if(!b) return '';
-  const P=G.S.P[me], who=b.stage==='ambush'?b.def:b.att, title=`⚔ ${fname(b.att)} attacks ${fname(b.def)} in clearing ${b.c}`;
-  if(who!=me) return `<div class="modal passive"><div class="box"><h3>${title}</h3><p class="mute">Waiting for ${fname(who)} to decide on an ambush…</p></div></div>`;
-  const amb=P.hand.filter(id=>CARDS[id].type==='ambush'&&(CARDS[id].s==4||CARDS[id].s==CL[b.c].s)), t=b.stage;
-  return `<div class="modal"><div class="box"><h3>${title}</h3>
-   <p>${t==='ambush'?'Play an ambush card? The attacker takes 2 hits unless they cancel it.':'You were ambushed! Cancel it with a matching ambush, or take 2 hits.'}</p>
-   ${amb.length?'':`<p class="mute small">You have no ambush card that works here.</p>`}
-   <div class="row">${amb.map(id=>`<button class="pri" data-a='${J({t,card:id})}'>Play ${SUITS[CARDS[id].s].i} Ambush</button>`).join('')}
-   <button data-a='${J({t,card:null})}'>${t==='ambush'?'No ambush — roll the dice':'Take 2 hits'}</button></div></div></div>`;
+function renderPrompt(me){
+  const S=G.S, p=S.prompt; if(!p||S.phase!=='play') return '';
+  const b=S.battle, head=b?`<div class="mute small">⚔ ${fname(b.att)} attacks ${fname(b.def)} in clearing ${b.c}</div>`:'';
+  if(p.who!=me) return `<div class="modal passive"><div class="box">${head}<h3>Waiting for ${fname(p.who)}</h3><p class="mute">${esc(p.title)}</p></div></div>`;
+  return `<div class="modal prompt"><div class="box" style="border-top:6px solid ${FAC[me].color}">${head}<h3>${esc(p.title)}</h3>
+   <div class="opts">${p.opts.map(([l],i)=>`<button class="${i==0?'pri':''}" data-a='${J({t:'answer',i})}'>${esc(l)}</button>`).join('')}</div></div></div>`;
 }
 function renderRules(){
   const f=ui.rules; if(!f) return '';
@@ -285,14 +375,14 @@ window.addEventListener('pointerup',e=>{
   const tgt=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-drop]');
   d.ghost.remove(); document.getElementById('dock')?.remove(); document.body.classList.remove('dragging');
   if(!tgt) return;
-  const t=JSON.parse(tgt.dataset.drop); if(t.a.t==='give') t.a.card=d.id;
+  const t=JSON.parse(tgt.dataset.drop);
   cardAct(t.a,t.why);
 });
 function beginDrag(){
   drag.on=true; document.body.classList.add('dragging');
   const g=drag.el.cloneNode(true); g.classList.add('ghost'); document.body.appendChild(g); drag.ghost=g; drag.el.classList.add('lifted');
   const dock=document.createElement('div'); dock.id='dock';
-  dock.innerHTML=`<div class="dockt">Drop the card on what you want to do${G.S.order.length>1?' — or on a player to give it':''}</div><div class="row">`+
+  dock.innerHTML=`<div class="dockt">Drop the card on what you want to do</div><div class="row">`+
     targets(drag.id).map(t=>`<div class="drop ${t.why?'off':''}" data-drop='${J(t)}' title="${esc(t.why||'')}"><div class="di">${t.icon}</div><b>${esc(t.label)}</b><span>${esc(t.why||t.sub||'')}</span></div>`).join('')+`</div>`;
   document.body.appendChild(dock);
 }
@@ -318,11 +408,11 @@ document.addEventListener('click',e=>{
   else if(u==='closerules'){ ui.rules=null; render(); }
   else if(u==='help'){ ui.help=true; render(); }
   else if(u==='closehelp'){ ui.help=false; render(); }
-  else if(u==='zc'){ const id=+el.dataset.id; ui.zoneCard=ui.zoneCard?.id==id?null:{z:el.dataset.z,id}; render(); }
+  else if(u==='hitem'){ const i=+el.dataset.i; ui.helpItem=ui.helpItem===i?null:i; render(); }
   else if(u==='cardact'){ const t=JSON.parse(el.dataset.x); cardAct(t.a,t.why); }
   else if(u==='gmin'){ ui.guideMin=!ui.guideMin; render(); }
   else if(u==='askx'){ ui.ask=null; render(); }
-  else if(u==='go'){ const a=ui.ask; ui.ask=null; act({t:'move',c:a.from,to:a.to,n:+el.dataset.n}); ui.sel=a.to; render(); }
+  else if(u==='go'){ const a=ui.ask, n=+el.dataset.n; ui.ask=null; act(a.ally?(n?{t:'move',to:a.to,af:a.ally,n}:{t:'move',to:a.to}):moveAct(a.from,a.to,n)||{t:'move',c:a.from,to:a.to,n}); ui.sel=a.to; render(); }
 });
 document.addEventListener('change',e=>{
   const d=e.target.dataset;

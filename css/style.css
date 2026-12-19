@@ -147,3 +147,15 @@ button.num{min-width:40px;font-size:16px;font-weight:700}
 .helprow{display:grid;grid-template-columns:130px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .modal{animation:fade .15s ease-out} @keyframes fade{from{opacity:0}to{opacity:1}}
 .float{font:800 26px "Alegreya Sans",sans-serif;text-shadow:0 2px 6px rgba(0,0,0,.8),0 0 2px #000;pointer-events:none}
+.flbl{font:700 11px "Alegreya Sans",sans-serif;color:#e6f2d6;background:rgba(20,40,24,.72);padding:1px 6px;border-radius:8px;pointer-events:none;white-space:nowrap}
+.prompt .opts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.prompt .opts button{text-align:left}
+.mini.revealed{outline:2px solid #c062b8}
+.tracks{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:12px;margin-top:6px}
+.tracks .pips span{display:inline-block;min-width:18px;text-align:center;border-radius:4px;margin-right:2px;background:rgba(255,255,255,.07);font-size:11px}
+.tracks .pips span.on{background:rgba(255,215,120,.35);color:#fff}
+.order{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:6px}
+.order>div{background:rgba(255,255,255,.05);border-radius:6px;padding:4px;min-height:40px;font-size:11px}
+.order>div.now{outline:2px solid #e9b949}
+.order .done{opacity:.4;text-decoration:line-through}
+.chip.item-up{background:rgba(120,200,120,.25)} .chip.item-down{opacity:.55} .chip.item-dmg{background:rgba(220,80,60,.3);text-decoration:line-through}

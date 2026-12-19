@@ -3,10 +3,13 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {CSS2DRenderer, CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
-import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,V} from './data.js?v=9';
+import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,FORESTS,V} from './data.js?v=9';
 import {ruler} from './rules.js?v=9';
 
-const W = c => new THREE.Vector3((CL[c].x-500)/50, 0, (CL[c].y-370)/50);
+const WC = c => new THREE.Vector3((CL[c].x-500)/50, 0, (CL[c].y-370)/50);
+// a forest's spot = the middle of the clearings around it (only the Drifter can stand there)
+const FPOS = Object.fromEntries(Object.entries(FORESTS).map(([k,f])=>[k,f.cl.reduce((v,c)=>v.add(WC(c)),new THREE.Vector3()).divideScalar(f.cl.length)]));
+const W = c => typeof c==='string'?FPOS[c].clone():WC(c);
 const P2 = (x,y) => new THREE.Vector3((x-500)/50, 0, (y-370)/50);
 const RIVER_PTS = [P2(470,-120),W(2),W(4),W(7),W(9),P2(360,575),W(10),P2(20,705)];
 const LAKE = {p:P2(20,705), r:1.7}, POND = {p:P2(985,720), r:1.2};
@@ -57,7 +60,7 @@ export function initBoard(el, callbacks){
   scene.add(sun); applyLight(LIGHTS[2],LIGHTS[2],1);
 
   const curve=new THREE.CatmullRomCurve3(RIVER_PTS,false,'centripetal'); riverSamples=curve.getSpacedPoints(240);
-  buildGround(); buildRiver(curve); buildPaths(); buildClearings();
+  buildGround(); buildRiver(curve); buildPaths(); buildClearings(); buildForests();
   piecesG=new THREE.Group(); marksG=new THREE.Group(); arrowG=new THREE.Group(); scene.add(piecesG,marksG,arrowG);
 
   // click a clearing, or drag from one clearing to another to move
@@ -182,10 +185,18 @@ function buildClearings(){
     const l=new CSS2DObject(el); l.position.set(p.x-1.05,.3,p.z+1.05); scene.add(l);
   }
 }
+const forestLabels=[];
+function buildForests(){
+  const hitMat=new THREE.MeshBasicMaterial({visible:false});
+  for(const k in FPOS){ const p=FPOS[k];
+    const hit=new THREE.Mesh(new THREE.CylinderGeometry(.9,.9,1.2,12),hitMat); hit.position.set(p.x,.4,p.z); hit.userData.c=k; scene.add(hit); hitMeshes.push(hit);
+    const el=document.createElement('div'); el.className='flbl'; el.textContent='🌲 '+k; const l=new CSS2DObject(el); l.position.set(p.x,.2,p.z+.55); l.visible=false; scene.add(l); forestLabels.push(l); }
+}
 function scatterNature(){
   const r=rng(1234), spots={tree_pine:[],tree_round:[],bush:[],rock:[]};
   const clear=v=>{
     for(let c=1;c<=12;c++) if(v.distanceTo(W(c))<2.0) return false;
+    for(const k in FPOS) if(v.distanceTo(FPOS[k])<.75) return false;
     for(const [a,b] of PATHS) if(segDist(v,W(a),W(b))<.85) return false;
     for(const p of riverSamples) if(Math.hypot(v.x-p.x,v.z-p.z)<.95) return false;
     return v.distanceTo(LAKE.p)>LAKE.r+.6&&v.distanceTo(POND.p)>POND.r+.5;
@@ -226,6 +237,7 @@ const clusterPos=(c,i,n)=>{ const p=W(c); return new THREE.Vector3(p.x+(i-(n-1)/
 
 function snapshot(S){ const o={}; if(!S) return o;
   for(let c=1;c<=12;c++){ for(const q of S.map[c]) o[`${c}|${q.f}|${q.ty}`]=(o[`${c}|${q.f}|${q.ty}`]||0)+1; if(S.ruins[c]) o[`${c}|0|ruin`]=1; }
+  if(S.pawnF) o[`${S.pawnF}|4|pawn`]=1;
   return o; }
 
 export function updateBoard(S,sel,reach,step){
@@ -237,9 +249,12 @@ export function updateBoard(S,sel,reach,step){
     if(sel==c) ring(p,1.5,1.64,'#ffffff',.3);
     if(reach?.has(c)) ring(p,1.5,1.64,'#7cc4ff',.3,.9);
     const r=S?ruler(S,c):0; if(r) ring(p,1.42,1.62,FAC[r].color,.02);
+    if(S?.burned?.includes(c)) ring(p,.2,1.3,'#2a1208',.26,.75);
   }
+  const drifter=!!S?.P?.[4]; forestLabels.forEach(l=>l.visible=drifter);
+  if(drifter) for(const k in FPOS){ const p=FPOS[k]; if(sel===k) ring(p,.62,.74,'#ffffff',.3); if(reach?.has(k)) ring(p,.62,.74,'#7cc4ff',.3,.9); }
   if(!protos){ req(); return; }
-  const nsig=S?JSON.stringify([S.map,S.ruins]):'lobby';
+  const nsig=S?JSON.stringify([S.map,S.ruins,S.pawnF,S.burned]):'lobby';
   if(nsig!==sig){ sig=nsig; rebuildPieces(S); }
   req();
 }
@@ -263,9 +278,10 @@ function rebuildPieces(S){
       reg(`${c}|${q.f}|${q.ty}`,put(piecesG,tinted(modelOf(q.f,q.ty),colorOf(q.f,q.ty)),x,z,kindScale(q.f,q.ty),q.k==='p'?-.3:.4));
       if(n>1) label(piecesG,n,x,.75,z); });
   }
+  if(S?.pawnF){ const p=FPOS[S.pawnF]; reg(`${S.pawnF}|4|pawn`,put(piecesG,tinted(modelOf(4,'pawn'),colorOf(4,'pawn')),p.x,p.z,kindScale(4,'pawn'),-.3)); }
   if(!S) return;
   if(!old){ // game start: everything pops in, clearing by clearing
-    Object.entries(groups).forEach(([key,objs])=>objs.forEach((o,i)=>o.isObject3D&&!o.isCSS2DObject&&pop(o,(+key.split('|')[0])*70+i*60)));
+    Object.entries(groups).forEach(([key,objs])=>objs.forEach((o,i)=>o.isObject3D&&!o.isCSS2DObject&&pop(o,((+key.split('|')[0])||6)*70+i*60)));
     return; }
   animateDiff(old,snap,groups);
 }
@@ -273,7 +289,7 @@ function rebuildPieces(S){
 function animateDiff(A,B,groups){
   const keys=new Set([...Object.keys(A),...Object.keys(B)]), pos={}, neg={};
   for(const k of keys){ const d=(B[k]||0)-(A[k]||0); if(!d) continue; const [c,f,ty]=k.split('|'), t=f+'|'+ty;
-    (d>0?pos:neg)[t]=(d>0?pos:neg)[t]||[]; (d>0?pos:neg)[t].push({c:+c,n:Math.abs(d)}); }
+    (d>0?pos:neg)[t]=(d>0?pos:neg)[t]||[]; (d>0?pos:neg)[t].push({c:isNaN(c)?c:+c,n:Math.abs(d)}); }
   // pair removals with additions of the same piece type = a move
   for(const t in pos) for(const P of pos[t]){
     const [f,ty]=t.split('|'), objs=(groups[`${P.c}|${t}`]||[]).filter(o=>!o.isCSS2DObject), fresh=objs.slice(-Math.min(P.n,objs.length));
