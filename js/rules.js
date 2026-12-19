@@ -1,6 +1,6 @@
 // Game rules, exactly as the rules document says. Runs on the host only; guests just send actions.
 // Anything not listed as allowed throws. s.prompt holds a decision some player must make before play goes on.
-import {NET_VERSION,SUITS,CARDS,DECK_SIZE,QUESTS,ITEM_SUPPLY,LEADERS,CHARS,CL,PATHS,RIVER,RUIN_CLEARINGS,CORNERS,FAC,FORESTS,RIVER_CLEARINGS,TRACKS,SERVICES,has,nbrs} from './data.js?v=9';
+import {NET_VERSION,SUITS,CARDS,DECK_SIZE,QUESTS,ITEM_SUPPLY,LEADERS,CHARS,CL,PATHS,RIVER,RUIN_CLEARINGS,CORNERS,FAC,FORESTS,RIVER_CLEARINGS,TRACKS,SERVICES,has,nbrs} from './data.js?v=10';
 
 export const DIE_MAX = 3; // dice show 0–3
 export const fname = f => FAC[f].name;
@@ -92,7 +92,7 @@ function removeAt(s,c,i,by,ctx={}){
   if(p.f==5&&p.k==='w'&&ctx.defending) V.zealots++;
   else if(!ctx.lose&&p.ty!=='home') V.supply[p.ty]++;
   if(by&&by!=p.f&&bt){ addScore(s,by,1); if(s.battle) s.battle.bt[by]=(s.battle.bt[by]||0)+1; }
-  if(p.f==1&&p.k==='w'&&by&&by!=1) s.save1=(s.save1||0)+1;
+  if(p.f==1&&p.k==='w') s.save1=(s.save1||0)+1;
   if(p.f==5&&p.k==='b'&&V.hand.length){ spend(s,V.hand.splice(rnd(V.hand.length),1)[0]); log(s,`${fname(5)} lost a shrine: a random card is discarded`); }
   if(p.f==3&&p.k==='b'){ const su=+p.ty.slice(-1);
     V.zones.sup=V.zones.sup.filter(id=>{const k=CARDS[id].s==su||CARDS[id].s==4; if(k) spend(s,id); return !k});
@@ -305,7 +305,8 @@ function move4(s,a){
   const P=s.P[4], from=pawnAt(s), fromF=s.pawnF, to=a.to, toF=typeof to==='string';
   if(toF) need(FORESTS[to],'No such forest'); else { need(CL[to],'No such clearing'); need(!s.burned.includes(to),'That clearing is burned out'); }
   need(to!==from&&to!==fromF,'The Drifter is already there');
-  if(s.step==1){
+  if(a.via==='march'){ need(!toF,'Moves can\'t enter a forest'); need(from?has(PATHS,from,to):FORESTS[fromF].cl.includes(to),'Not connected to where the Drifter stands'); pay(s,4,'move',a); }
+  else if(s.step==1){
     begin1(s,4); need(!s.tf.step4,'You already took your free step this Dawn');
     const ok=from?(toF?FORESTS[to].cl.includes(from):has(PATHS,from,to)):(toF?FORESTS[fromF].adj.includes(to):FORESTS[fromF].cl.includes(to));
     need(ok,'You can only step to a connected clearing or a forest next to you'); s.tf.step4=true;
@@ -351,8 +352,8 @@ function runBattle(s){
       if(!b.trick&&s.P[4]?.char===3&&pawnAt(s)==b.c&&b.att!=4&&b.def!=4&&swordsOK(s))
         ask(s,b.def,'sell',`Ask ${fname(4)} (Sellsword) to help you defend? They score 1 and their swords raise your dice cap.`,[['Ask for help',1],['No thanks',0]]);
       break;
-    case 'amb': { b.stage='roll'; if(b.trick) break;
-      const scouts=perms(s,b.att,'Scouts').length>0, amb=scouts?[]:ambushCards(s,b.def,b.c), g=perms(s,b.def,'Guard')[0];
+    case 'amb': { b.stage='roll';
+      const scouts=perms(s,b.att,'Scouts').length>0, amb=scouts||b.trick?[]:ambushCards(s,b.def,b.c), g=perms(s,b.def,'Guard')[0];
       const o=[]; for(const id of amb){ o.push([`Play ${SN(CARDS[id].s)} Ambush (attacker takes 2 hits)`,{amb:id}]); if(g!=null) o.push([`Ambush + discard Guard (+1 hit)`,{amb:id,guard:g}]); }
       if(g!=null) o.push(['Discard Guard: deal +1 hit',{guard:g}]);
       if(o.length){ o.push(['Neither — roll the dice',{}]); ask(s,b.def,'amb',`${fname(b.att)} attacks you in clearing ${b.c}.`,o); }
@@ -513,13 +514,13 @@ function act(s,f,a){
     fromHand(s,f,a.card);
     if(a.alt){ spend(s,a.card); if(P.supply.warrior>0){ P.supply.warrior--; P.box.pay.push(6); } log(s,`${nm} crafted for payment (+1 to the till)`); return; }
     if(cd.type==='item'){ s.items[cd.item]--; const pts=f==2&&P.leader!=2?1:cd.pts; addScore(s,f,pts);
-      if(f==4) addItem(s,cd.item); else P.crafted.push(cd.item); spend(s,a.card); log(s,`${nm} crafted ${cd.item} (+${pts})`); }
+      if(f==4){ if(!addItem(s,cd.item)) s.items[cd.item]++; } else P.crafted.push(cd.item); spend(s,a.card); log(s,`${nm} crafted ${cd.item} (+${pts})`); }
     else if(cd.type==='perm'){ P.zones.perm.push(a.card); log(s,`${nm} crafted ${cd.name}`); }
     else { const n=wipeSuit(s,f,cd.s); spend(s,a.card); log(s,`${nm} played ${cd.name}: removed ${n} enemy pieces from every ${SN(cd.s)} clearing`); }
     return; }
   case 'battle':
     need(CL[c],'Pick a clearing');
-    if(f==4){ inStep(2); need(pawnAt(s)==c,'The Drifter is not in that clearing'); need(s.map[c].some(p=>p.f==a.def)&&a.def!=4,'Nobody of that faction is there'); flip(P,'sword'); startBattle(s,{c,att:4,def:a.def,brutal:a.brutal,ally:a.ally}); return; }
+    if(f==4){ inStep(2); need(pawnAt(s)==c,'The Drifter is not in that clearing'); need(s.map[c].some(p=>p.f==a.def)&&a.def!=4,'Nobody of that faction is there'); if(a.via) pay(s,4,'battle',a); else flip(P,'sword'); startBattle(s,{c,att:4,def:a.def,brutal:a.brutal,ally:a.ally}); return; }
     pay(s,f,'battle',a);
     need(a.def!=f&&s.map[c].some(p=>p.f==a.def),'Pick an enemy with pieces in that clearing');
     need(warriors(s,c,f)+(hired(s)==f&&a.def!=6?warriors(s,c,6):0)>0,'You need a warrior there'); startBattle(s,{c,att:f,def:a.def,brutal:a.brutal}); return;
@@ -681,7 +682,7 @@ function act(s,f,a){
     if(a.t==='zA'){ if(a.mode==='move'){ need(warriors(s,c,5)>=(a.n|0)&&(a.n|0)>0,'Not enough warriors there'); need(moveOk(s,5,c,a.to),'You must control the start or the end, and they must be connected');
         payZ(); moveWarriors(s,5,c,a.to,a.n); s.tf.zbat=a.to; return; }
       need(warriors(s,c,5)>0,'You need a warrior there'); need(a.def!=5&&s.map[c].some(p=>p.f==a.def),'Pick an enemy here'); payZ(); startBattle(s,{c,att:5,def:a.def}); return; }
-    if(a.t==='zB'){ const i=s.map[c].findIndex(p=>p.f==a.def&&p.f!=5&&p.k==='w'); need(i>=0,'Pick an enemy warrior here'); need(canPlace(s,5,c),'You can\'t place there');
+    if(a.t==='zB'){ const i=s.map[c].findIndex(p=>p.f==a.def&&p.f!=5&&p.k==='w'); need(i>=0,'Pick an enemy warrior here'); need(canPlace(s,5,c),'You can\'t place there'); need(P.supply.warrior>0,'No warriors left');
       payZ(); removeAt(s,c,i,5); need(place(s,5,c,'warrior',true),'No warriors left'); log(s,`${nm} converts a ${fname(a.def)} warrior in ${c}`); return; }
     const i=s.map[c].findIndex(p=>p.f==a.def&&p.f!=5&&p.k==='b'&&(!a.ty||p.ty===a.ty)); need(i>=0,'Pick an enemy building here'); need(P.supply['garden'+CL[c].s]>0,'No shrine of that suit left'); need(canPlace(s,5,c),'You can\'t place there');
     payZ(); removeAt(s,c,i,5); place(s,5,c,'garden'+CL[c].s); log(s,`${nm} replaces a building in ${c} with a shrine`); return; }

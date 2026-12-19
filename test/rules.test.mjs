@@ -1,6 +1,7 @@
 // Headless rules checks: node test/rules.test.mjs
-import {apply,newState,startGame,ruler,cur,onMap,warriors,drawCount,pendingCol} from '../js/rules.js?v=9';
-import {CARDS} from '../js/data.js?v=9';
+import {apply,newState,startGame,ruler,cur,onMap,warriors,drawCount,pendingCol,homeOf} from '../js/rules.js?v=10';
+const homeOf1=homeOf;
+import {CARDS} from '../js/data.js?v=10';
 
 let fails=0, passes=0;
 const ok=(c,m)=>{ if(c) passes++; else { fails++; console.log('✗',m); } };
@@ -162,6 +163,74 @@ T('guild dock',()=>{ const s=game([1,6]); giveTurn(s,1); A(s,1,{t:'buy',svc:'B'}
   giveTurn(s,6); ok(s.P[6].box.money.filter(o=>o==1).length==2,'Ironbark pearls in the Guild money');
   A(s,6,{t:'next'}); A(s,6,{t:'post',c:3}); ok(onMap(s,6,'tpost3')==1&&s.P[6].score==1,'dock in an Ironbark clearing costs 2 Ironbark pearls, scores 1');
 });
+
+// ---------- audit additions ----------
+const ID=(name,su)=>CARDS.findIndex(c=>c.name===name&&(su==null||c.s==su));
+const domOf=su=>CARDS.findIndex(c=>c.type==='dom'&&c.s==su);
+const answerLast=s=>{ while(s.prompt) apply(s,'t'+s.prompt.who,{t:'answer',i:s.prompt.opts.length-1}); };
+T('alt win: 3 Sun clearings',()=>{ const s=game([1,2]); A(s,1,{t:'next'}); s.P[1].score=10; const d=domOf(1); s.P[1].hand.push(d);
+  A(s,1,{t:'activateDom',card:d}); ok(s.P[1].dom==d,'claim played in Day with 10+ points');
+  const sc=s.P[1].score; A(s,1,{t:'cheat',f:1,k:'score',n:5}); ok(true,'');
+  giveTurn(s,1); ok(s.phase==='over'&&s.winners[0]==1,'wins at the start of the next Dawn by controlling 3 Sun clearings'); });
+T('alt win needs 10',()=>{ const s=game([1,2]); A(s,1,{t:'next'}); s.P[1].score=9; const d=domOf(1); s.P[1].hand.push(d);
+  throws(()=>A(s,1,{t:'activateDom',card:d}),'claim with 9 points',/10/); });
+T('alt win: Moon corners',()=>{ const s=game([1,2]); A(s,1,{t:'next'}); s.P[1].score=12; const d=domOf(4); s.P[1].hand.push(d);
+  A(s,1,{t:'activateDom',card:d}); giveTurn(s,2); ok(s.phase==='play','no win check on someone else\'s turn');
+  giveTurn(s,1); ok(s.phase==='over'&&s.winners[0]==1,'Moon claim: controls corners 3 and 10'); });
+T('drifter coalition',()=>{ const s=game([1,2,3,4]); giveTurn(s,4); A(s,4,{t:'next'});
+  Object.assign(s.P[1],{score:5}); Object.assign(s.P[2],{score:3}); Object.assign(s.P[3],{score:8}); s.P[4].score=11; s.P[4].rel[2]='h';
+  const d=domOf(4); s.P[4].hand.push(d); A(s,4,{t:'activateDom',card:d});
+  ok(s.P[4].coalition==2&&s.P[4].rel[2]===0,'teams up with the lowest score; hostile marker goes to neutral');
+  s.P[2].score=30; A(s,4,{t:'cheat',f:4,k:'draw',n:0}); ok(s.phase==='over'&&s.winners.includes(2)&&s.winners.includes(4),'partner wins → Drifter wins too'); });
+T('save golem',()=>{ const s=game([1,2]); A(s,1,{t:'next'}); const lv=ID('Levy'); s.P[1].zones.perm.push(lv); const h=homeOf1(s);
+  const atHome=warriors(s,h,1), hand=s.P[1].hand.length;
+  A(s,1,{t:'levy',c:5,card:lv}); ok(s.prompt?.kind==='save','removing a golem offers a save');
+  apply(s,'t1',{t:'answer',i:0}); ok(warriors(s,h,1)==atHome+1&&s.P[1].hand.length==hand,'1 card spent, golem placed in the Keep (Levy drew 1)');
+  throws(()=>A(s,1,{t:'levy',c:6,card:lv}),'Levy twice',/already used/); });
+T('census thief spy',()=>{ const s=game([1,2]); const ce=ID('Census'), th=ID('Thief'), sp=ID('Spy');
+  s.P[1].zones.perm.push(ce,th,sp); const n=s.P[2].hand.length;
+  A(s,1,{t:'thief',card:th,from:2}); ok(s.P[2].hand.length==n-1&&s.P[2].score==1,'Thief: random card, victim scores 1');
+  throws(()=>A(s,1,{t:'thief',card:th,from:2}),'Thief twice',/already/);
+  A(s,1,{t:'census',card:ce}); ok(s.P[1].score==11&&!s.P[1].zones.perm.includes(ce),'Census: 1 point per controlled clearing (11), then gone');
+  A(s,1,{t:'next'}); A(s,1,{t:'spy',card:sp,other:2}); ok(s.tf.spy==2,'Spy in Day'); });
+T('march & skirmish windows',()=>{ const s=game([1,2]); const sk=ID('Skirmish'), mr=ID('March'); s.P[1].zones.perm.push(sk,mr);
+  A(s,1,{t:'next'}); A(s,1,{t:'cheat',f:1,k:'piece',c:12,ty:'warrior'});
+  A(s,1,{t:'battle',c:12,def:2,via:'skirmish',card:sk}); answerLast(s); ok(s.P[1].acts==3,'Skirmish battle is free at the start of Day');
+  throws(()=>A(s,1,{t:'battle',c:12,def:2,via:'skirmish',card:sk}),'Skirmish twice',/already|start/);
+  throws(()=>A(s,1,{t:'move',c:5,to:6,n:1,via:'march',card:mr}),'March in Day',/Dusk/);
+  A(s,1,{t:'next'}); A(s,1,{t:'move',c:5,to:6,n:1,via:'march',card:mr}); ok(warriors(s,6,1)==2,'March: one free move at the start of Dusk');
+  throws(()=>A(s,1,{t:'move',c:6,to:5,n:1}),'no other moves in Dusk',/Day/); });
+T('skirmish closes after an action',()=>{ const s=game([1,2]); const sk=ID('Skirmish'); s.P[1].zones.perm.push(sk); A(s,1,{t:'next'});
+  A(s,1,{t:'move',c:5,to:6,n:1}); A(s,1,{t:'cheat',f:1,k:'piece',c:12,ty:'warrior'});
+  throws(()=>A(s,1,{t:'battle',c:12,def:2,via:'skirmish',card:sk}),'Skirmish after acting',/start/); });
+T('hideout loss',()=>{ const s=game([1,3,5]); giveTurn(s,5); const t=s.P[5].target;
+  const c=[2,4,10,12].find(k=>[1,2,3].includes(t)&&k==4)||4; // Ember clearing 4 (corner 12 → Ember target)
+  ok(t==2,'Glowcaps target = their corner suit (Ember)');
+  A(s,5,{t:'cheat',f:3,k:'piece',c:4,ty:'base2'}); s.P[3].officers=3; s.P[3].zones.sup=[ID('Ambush',2),ID('Shield',4),ID('Sword',1)]; s.P[5].zealots=3;
+  A(s,5,{t:'zC',c:4,def:3,ty:'base2'});
+  ok(s.P[3].officers==1,'captains halved, rounded up (3 → lose 2)');
+  ok(s.P[3].zones.sup.length==1&&CARDS[s.P[3].zones.sup[0]].s==1,'Ember and Moon backers discarded, Sun kept');
+  ok(s.map[4].some(p=>p.f==5&&p.ty==='garden2')&&s.P[5].score==1,'shrine placed, +1 for the removed building'); });
+T('dock loss',()=>{ const s=game([1,3,6]); giveTurn(s,3);
+  A(s,3,{t:'cheat',f:6,k:'piece',c:7,ty:'tpost3'}); A(s,3,{t:'cheat',f:3,k:'piece',c:7,ty:'support'});
+  s.P[6].box.money=[1,1,1,6]; s.P[3].zones.sup=[ID('Ambush',3),ID('Shield',4)]; const sc=s.P[3].score;
+  A(s,3,{t:'revolt',c:7}); answerLast(s);
+  ok(s.P[6].box.money.length==2,'dock lost: half the pearls (rounded up) are gone');
+  ok(s.P[3].score==sc+1,'+1 for the removed dock'); });
+T('drifter hostility +2',()=>{ const R=Math.random; Math.random=()=>0.99; try{
+  const s=game([1,2,3,4],{4:{char:2,forest:'C'}}); giveTurn(s,4); A(s,4,{t:'move',to:6}); A(s,4,{t:'next'});
+  A(s,4,{t:'shoot',def:1}); answerLast(s); ok(s.P[4].rel[1]==='h'&&s.P[4].score==0,'shooting a neutral warrior: hostile, no points');
+  A(s,4,{t:'cheat',f:1,k:'piece',c:6,ty:'warrior'}); A(s,4,{t:'cheat',f:1,k:'piece',c:6,ty:'warrior'});
+  A(s,4,{t:'battle',c:6,def:1}); answerLast(s);
+  ok(s.P[4].score==2,'removing a hostile warrior in battle: +2'); } finally{ Math.random=R; } });
+T('quest',()=>{ const s=game([1,2,3,4],{4:{char:0,forest:'B'}}); giveTurn(s,4); s.P[4].quests=[4,0,1]; // Sun: torch + tea
+  A(s,4,{t:'move',to:1}); A(s,4,{t:'next'}); const h=s.P[4].hand.length;
+  A(s,4,{t:'quest',q:4}); ok(s.P[4].score==1&&s.P[4].qdone[1]==1&&s.P[4].quests.length==3&&s.P[4].hand.length==h+1,'quest: +1, new quest, draw 1');
+  throws(()=>A(s,4,{t:'quest',q:0}),'second quest needs ready tea',/tea|coins|face-up/); });
+T('item track full',()=>{ const s=game([1,2,3,4],{4:{char:0,forest:'B'}}); giveTurn(s,4); s.P[4].items.push({k:'tea',s:'up'},{k:'tea',s:'up'},{k:'hammer',s:'up'});
+  A(s,4,{t:'move',to:5}); A(s,4,{t:'next'}); const tea=CARDS.findIndex(c=>c.item==='tea'&&c.cost.length==1&&c.cost[0]==3); s.P[4].hand.push(tea);
+  const sup=s.items.tea, sc=s.P[4].score; A(s,4,{t:'craft',card:tea});
+  ok(s.P[4].items.filter(x=>x.k==='tea').length==3&&s.items.tea==sup&&s.P[4].score==sc+CARDS[tea].pts,'4th tea: points scored, item stays in the map supply'); });
 // ---------- ties & floor ----------
 T('ties & floor',()=>{ const s=game([1,2]); s.P[1].score=29; s.P[2].score=29; giveTurn(s,2);
   A(s,1,{t:'cheat',f:1,k:'score',n:0}); // nothing

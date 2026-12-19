@@ -1,6 +1,6 @@
 // All names, cards, map and faction data. Rules use numeric ids; names are display only.
-export const NET_VERSION = 9;
-export const V = 9; // cache-bust: bump with every release (also in index.html and imports)
+export const NET_VERSION = 10;
+export const V = 10; // cache-bust: bump with every release (also in index.html and imports)
 
 export const SUITS = {
   1:{n:'Sun',   c:'#e9b949', i:'☀'},
@@ -156,7 +156,7 @@ export const POWERS = {
 export const HELP = [
  ['🏆 Goal','Be the first to reach 30 points. Or play a Claim card (needs 10+ points) and complete it.'],
  ['🌲 The board','12 round clearings joined by dirt paths. The blue river is a fast road only the Reedwater Guild can use for free.'],
- ['🎨 Colors','Every clearing has a color: ☀ Sun (yellow), ▲ Ember (red), ≈ Brook (blue). Cards have the same colors. ☾ Moon cards are wild and count as any color.'],
+ ['🎨 Colors','Every clearing has a color: ☀ Sun (yellow), ▲ Ember (red), ≈ Brook (blue). Cards have the same colors. ☾ Moon cards are wild and count as any color — except for the Glowcap Cult.'],
  ['👑 Who rules','Whoever has the most warriors + buildings in a clearing rules it. A colored ring on the ground shows who.'],
  ['🔄 Your turn','Three phases: 🌅 Dawn → ☀️ Day → 🌙 Dusk. The box on the left of the board tells you exactly what to do. Press “Done” to go on.'],
  ['👣 Moving','Click a clearing with your warriors, then click a glowing clearing next to it (or drag from one to the other). Pick how many. You must rule where you leave or where you arrive. Every move is paid for the way your faction’s rules say.'],

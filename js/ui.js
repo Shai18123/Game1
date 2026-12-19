@@ -1,8 +1,8 @@
 // HTML screens and HUD around the 3D board.
-import {SUITS,CARDS,DECK_SIZE,QUESTS,LEADERS,CHARS,CL,CORNERS,FAC,FORESTS,SERVICES,PHASES,GUIDE,POWERS,HELP} from './data.js?v=9';
-import {apply,ruler,freeSlots,homeOf,count,warriors,facOf,fname,pawnAt,perms,faceUp,drawCount,carryLimit,carried,pendingCol,canBuy,colOf,COLS} from './rules.js?v=9';
-import {G,act,seated,relaysUp,createRoom,joinRoom,startTest,testAs} from './net.js?v=9';
-import {updateBoard,setInsets} from './board3d.js?v=9';
+import {SUITS,CARDS,DECK_SIZE,QUESTS,LEADERS,CHARS,CL,CORNERS,FAC,FORESTS,SERVICES,PHASES,GUIDE,POWERS,HELP} from './data.js?v=10';
+import {apply,ruler,freeSlots,homeOf,count,warriors,facOf,fname,pawnAt,perms,faceUp,drawCount,carryLimit,carried,pendingCol,canBuy,colOf,COLS} from './rules.js?v=10';
+import {G,act,seated,relaysUp,createRoom,joinRoom,startTest,testAs} from './net.js?v=10';
+import {updateBoard,setInsets} from './board3d.js?v=10';
 
 const $=q=>document.querySelector(q);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -29,7 +29,7 @@ const SPOTS=[1,2,3,4,5,6,7,8,9,10,11,12,...Object.keys(FORESTS)];
 // every way my faction could move from a to b (n pieces); the first one the engine accepts is used
 function moveActs(a,b,n=1){
   const S=G.S, me=meNow(), P=S.P[me];
-  if(me==4) return [{t:'move',to:b}];
+  if(me==4) return [{t:'move',to:b},...perms(S,4,'March').map(id=>({t:'move',to:b,via:'march',card:id}))];
   if(typeof a==='string'||typeof b==='string') return [];
   const o=[];
   if(me==2) for(const id of P.zones.move) if(!S.tf.od.includes(id)) o.push({t:'order',card:id,c:a,to:b,n});
@@ -42,20 +42,28 @@ const moveAct=(a,b,n=1)=>moveActs(a,b,n).find(x=>!chk(x));
 const hasMine=c=>{ const S=G.S, me=meNow(); if(me==4) return typeof c==='string'?S.pawnF===c:pawnAt(S)==c; return typeof c!=='string'&&count(S,c,me,p=>p.k==='w')>0; };
 const movable=c=>myTurn()&&hasMine(c)&&SPOTS.some(b=>b!==c&&moveAct(c,b));
 const canMove=(a,b)=>myTurn()&&a!==b&&hasMine(a)&&!!moveAct(a,b);
-function startMove(from,to,x,y){
+// what a move will cost, shown in the popup (clicks never spend anything without it)
+function costOf(a){ const S=G.S, me=meNow();
+  if(a.via==='march') return 'uses your March card (once this turn)';
+  if(a.t==='order') return `carries out your ${SI(CARDS[a.card].s)} March order`;
+  if(a.t==='zA') return `costs ${Math.max(0,2-(S.P[5].strong?1:0))} zealots`;
+  return {1:S.tf.mv?'free: the 2nd move of this action':'uses 1 action (it gives 2 moves)',3:'uses 1 captain',6:'commits 1 pearl',4:S.step==1?'your free Dawn step':'turns boots face down'}[me]||''; }
+function startMove(from,to,x,y,confirm){
   const me=meNow();
   if(!canMove(from,to)){ const r=moveActs(from,to).map(chk).find(Boolean); return G.toast(r||'You can’t move there'); }
+  const cost=costOf(moveAct(from,to));
   if(me==4){ const S=G.S, al=Object.keys(S.P[4].rel).filter(g=>S.P[4].rel[g]===3&&typeof from!=='string'&&warriors(S,from,g)>0);
-    if(S.step==2&&al.length&&typeof to!=='string'){ ui.ask={from,to,max:warriors(S,from,al[0]),ally:+al[0],x,y}; render(); return; }
+    if(S.step==2&&al.length&&typeof to!=='string'){ ui.ask={from,to,max:warriors(S,from,al[0]),ally:+al[0],x,y,cost}; render(); return; }
+    if(confirm){ ui.ask={from,to,max:1,pawn:true,x,y,cost}; render(); return; }
     act(moveAct(from,to)); ui.sel=to; render(); return; }
   const max=count(G.S,from,me,p=>p.k==='w');
-  if(max==1){ act(moveAct(from,to,1)); ui.sel=to; render(); return; }
-  ui.ask={from,to,max,x,y}; render();
+  if(max==1&&!confirm){ act(moveAct(from,to,1)); ui.sel=to; render(); return; }
+  ui.ask={from,to,max,x,y,cost}; render();
 }
 export const boardCallbacks={
   onClick(c,x,y){ if(!G.S||G.S.phase==='lobby') return;
     if(typeof c==='string'&&!G.S.P?.[4]) return;
-    if(ui.sel&&ui.sel!==c&&canMove(ui.sel,c)) return startMove(ui.sel,c,x,y);
+    if(ui.sel&&ui.sel!==c&&canMove(ui.sel,c)) return startMove(ui.sel,c,x,y,true);
     ui.sel=ui.sel===c?null:c; ui.ask=null; render(); },
   canDrag:c=>movable(c), canMove, onDrag:(a,b,x,y)=>startMove(a,b,x,y),
 };
@@ -326,8 +334,10 @@ function renderAsk(){
   const a=ui.ask; if(!a) return '';
   const me=meNow(), nm=a.ally?FAC[a.ally].pieces.warrior[2]:FAC[me].pieces.warrior?.[2]||'piece', lo=a.ally?0:1, nums=[...Array(Math.min(a.max,9)-lo+1).keys()].map(i=>i+lo);
   const x=Math.min(a.x,innerWidth-300), y=Math.max(60,a.y-140);
-  return `<div class="askpop glass" style="left:${x}px;top:${y}px"><div class="row" style="justify-content:space-between"><b>${a.ally?`Bring how many allied ${nm}s?`:`Move how many ${nm}s?`}</b><button class="sm" data-ui="askx">✕</button></div>
-   <div class="mute small">${a.from} → ${a.to}</div>
+  const head=`<div class="row" style="justify-content:space-between"><b>${a.pawn?'Move the Drifter here?':a.ally?`Bring how many allied ${nm}s?`:`Move how many ${nm}s?`}</b><button class="sm" data-ui="askx">✕</button></div>
+   <div class="mute small">${a.from} → ${a.to}${a.cost?' · '+esc(a.cost):''}</div>`;
+  if(a.pawn) return `<div class="askpop glass" style="left:${x}px;top:${y}px">${head}<div class="row" style="margin-top:8px"><button class="num pri" data-ui="go" data-n="1">Move</button></div></div>`;
+  return `<div class="askpop glass" style="left:${x}px;top:${y}px">${head}
    <div class="row" style="margin-top:8px">${nums.map(n=>`<button class="num" data-ui="go" data-n="${n}">${n}</button>`).join('')}${a.max>9?`<button class="num" data-ui="go" data-n="${a.max}">All ${a.max}</button>`:`<button class="num pri" data-ui="go" data-n="${a.max}">All</button>`}</div></div>`;
 }
 function renderPrompt(me){
@@ -412,7 +422,7 @@ document.addEventListener('click',e=>{
   else if(u==='cardact'){ const t=JSON.parse(el.dataset.x); cardAct(t.a,t.why); }
   else if(u==='gmin'){ ui.guideMin=!ui.guideMin; render(); }
   else if(u==='askx'){ ui.ask=null; render(); }
-  else if(u==='go'){ const a=ui.ask, n=+el.dataset.n; ui.ask=null; act(a.ally?(n?{t:'move',to:a.to,af:a.ally,n}:{t:'move',to:a.to}):moveAct(a.from,a.to,n)||{t:'move',c:a.from,to:a.to,n}); ui.sel=a.to; render(); }
+  else if(u==='go'){ const a=ui.ask, n=+el.dataset.n; ui.ask=null; act(a.ally?(n?{t:'move',to:a.to,af:a.ally,n}:{t:'move',to:a.to}):a.pawn?moveAct(a.from,a.to):moveAct(a.from,a.to,n)||{t:'move',c:a.from,to:a.to,n}); ui.sel=a.to; render(); }
 });
 document.addEventListener('change',e=>{
   const d=e.target.dataset;

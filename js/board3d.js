@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {CSS2DRenderer, CSS2DObject} from 'three/addons/renderers/CSS2DRenderer.js';
-import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,FORESTS,V} from './data.js?v=9';
-import {ruler} from './rules.js?v=9';
+import {CL,PATHS,FAC,SUITS,PIECE_MODEL,RUIN_CLEARINGS,FORESTS,V} from './data.js?v=10';
+import {ruler} from './rules.js?v=10';
 
 const WC = c => new THREE.Vector3((CL[c].x-500)/50, 0, (CL[c].y-370)/50);
 // a forest's spot = the middle of the clearings around it (only the Drifter can stand there)
